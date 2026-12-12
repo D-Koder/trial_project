@@ -6,7 +6,7 @@ import {
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, applyPoison, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
-  upgradeFace, upgraded, useCard,
+  upgradeFace, upgraded, useCard, drawCards,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
 
@@ -192,13 +192,16 @@ function tapDie(k: number) {
     return;
   }
   if (m.id === "reroll") {
+    let drew = "";
     if (!m.used) {
       useCard(f, m.card);
       m.used = true;
       m.first = k;
+      const got = drawCards(f, 1, rng);
+      if (got.length) drew = ` You drew ${cardName(got[0])}.`;
     } else if (k === m.first) return;
     d.v = rollFace(run.dice[k], rng);
-    say(f, `Reroll: die ${k + 1} rolled ${d.v}`);
+    say(f, `Reroll: die ${k + 1} rolled ${d.v}.${drew}`);
     m.step++;
     if (m.step >= 2) mode = null;
     render();

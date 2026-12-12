@@ -36,7 +36,10 @@ export const isUp = (id: DeckCard) => id.endsWith("+");
 export const upgraded = (id: DeckCard): DeckCard => (isUp(id) ? id : (`${base(id)}+` as DeckCard));
 export const cardName = (id: DeckCard) => CARDS[base(id)].n + (isUp(id) ? "+" : "");
 export const cardText = (id: DeckCard) => (isUp(id) ? CARDS[base(id)].u : CARDS[base(id)].t);
-export const isFree = (id: DeckCard) => isUp(id) && "free" in CARDS[base(id)];
+export const isFree = (id: DeckCard) => {
+  const def = CARDS[base(id)];
+  return "freeBase" in def || (isUp(id) && "free" in def);
+};
 
 // ---------- Run ----------
 
@@ -180,7 +183,13 @@ export function startTurn(run: Run, f: Fight, rng: Rng) {
     f.dice[i].lock = true;
     say(f, `${f.e.name} locks die ${i + 1}. Cards can't change it.`);
   }
-  while (f.hand.length < CONFIG.hand) {
+  drawCards(f, CONFIG.hand - f.hand.length, rng);
+}
+
+/** Draw n cards, shuffling the discard back in when the draw pile runs out. Returns what was drawn. */
+export function drawCards(f: Fight, n: number, rng: Rng): DeckCard[] {
+  const got: DeckCard[] = [];
+  for (let k = 0; k < n; k++) {
     if (!f.draw.length) {
       f.draw = shuffle(f.discard, rng);
       f.discard = [];
@@ -188,7 +197,9 @@ export function startTurn(run: Run, f: Fight, rng: Rng) {
     const c = f.draw.pop();
     if (!c) break;
     f.hand.push(c);
+    got.push(c);
   }
+  return got;
 }
 
 export const enemyMove = (f: Fight): Move => f.e.moves[f.e.turn % f.e.moves.length];

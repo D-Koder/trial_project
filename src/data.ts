@@ -7,18 +7,19 @@ export interface CardDef {
   t: string; // text
   u: string; // upgraded text
   free?: boolean; // the + version uses no play
+  freeBase?: boolean; // every version uses no play
 }
 
 export const CARDS = {
   nudgeUp: { n: "Nudge Up", t: "+1 to a die", u: "+2 to a die" },
   nudgeDown: { n: "Nudge Down", t: "-1 to a die", u: "-2 to a die" },
   flip: { n: "Flip", t: "Turn a die to its opposite face", u: "Turn a die to its opposite face. Free: uses no play", free: true },
-  reroll: { n: "Reroll", t: "Reroll up to 2 dice, one tap each", u: "Reroll up to 2 dice. Free: uses no play", free: true },
+  reroll: { n: "Reroll", t: "Reroll up to 2 dice, then draw a card", u: "Reroll up to 2 dice, then draw a card. Free: uses no play", free: true },
   copy: { n: "Copy", t: "Tap a die, then the die to copy", u: "Copy one die onto another. Free: uses no play", free: true },
   hammer: { n: "Hammer", t: "Set a die to 6. You lose 2 HP", u: "Set a die to 6. No HP cost" },
   shield: { n: "Shield", t: "Set a die to Guard. It blocks double this turn", u: "Set a die to Guard, blocks double. Free: uses no play", free: true },
   hone: { n: "Hone", t: "+2 to a die", u: "+3 to a die" },
-  echo: { n: "Echo", t: "Reroll a die, keep the higher", u: "Roll a die twice more, keep the highest" },
+  echo: { n: "Echo", t: "Free: reroll a die, keep the higher", u: "Free: roll a die twice more, keep the highest", freeBase: true },
 } satisfies Record<string, CardDef>;
 
 export type CardId = keyof typeof CARDS;

@@ -3,7 +3,7 @@ import { ENEMIES, LIMITS, STARTER, type DeckCard } from "./data.ts";
 import {
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
-  removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, type Die, type Fight, type Run,
+  removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -184,4 +184,27 @@ it("a run gives exactly 1 token", () => {
   expect(claimToken(run)).toBe(true);
   expect(claimToken(run)).toBe(false);
   expect(run.deck).toEqual(STARTER);
+});
+
+describe("Reroll and Echo boost", () => {
+  it("Echo is free at every level, Reroll only when upgraded", () => {
+    expect(isFree("echo")).toBe(true);
+    expect(isFree("echo+")).toBe(true);
+    expect(isFree("reroll")).toBe(false);
+    expect(isFree("reroll+")).toBe(true);
+    expect(isFree("hammer+")).toBe(false);
+  });
+
+  it("drawCards reshuffles the discard when the draw pile is empty", () => {
+    const rng = seeded(7);
+    const run = createRun(rng);
+    const f = createFight(run, rng);
+    f.discard = [...f.draw];
+    f.draw = [];
+    f.hand = [];
+    const got = drawCards(f, 1, rng);
+    expect(got.length).toBe(1);
+    expect(f.hand).toEqual(got);
+    expect(f.discard.length).toBe(0);
+  });
 });

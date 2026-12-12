@@ -5,10 +5,11 @@ import {
   attackTotal, base, benchCard, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
-  resolveTurn, applyPoison, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
+  resolveTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
+import { buzz, isMuted, pulse, sfx, toggleMute, tumble } from "./fx.ts";
 
 const rng = Math.random;
 const app = document.getElementById("app")!;
@@ -56,6 +57,8 @@ let screen: Screen = "prep";
 let rolled = false;
 let busy = false;
 let poisonFx = 0;
+/** Hit effects to show on the next fight render. */
+let hitFx: { enemy: boolean; hurt: boolean } | null = null;
 let offers: DeckCard[] = [];
 let shop: Offer[] = [];
 let showDeck = false;
@@ -69,7 +72,7 @@ const nameCls = (e: Enemy) => (e.boss ? "boss" : isElite(run) ? "elite" : "");
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** Coins and run tokens, shown on every screen. */
 const wallet = () =>
-  `<span class="wallet"><span class="pill coin">${run.coins} coins</span><span class="pill tok">${plural(tokens, "token")}</span></span>`;
+  `<span class="wallet"><span class="pill coin">${run.coins} coins</span><span class="pill tok">${plural(tokens, "token")}</span><button class="pill mute" id="mute" aria-pressed="${isMuted()}">${isMuted() ? "Sound off" : "Sound on"}</button></span>`;
 
 function applySkin() {
   const k = SKINS[run?.skin ?? "bone"];
@@ -119,11 +122,13 @@ function wear(id: SkinId) {
 
 function winFight() {
   if (isLastFight(run)) {
+    sfx("win");
     screen = "win";
     render();
     return;
   }
   run.coins += coinsFor(run);
+  setTimeout(() => sfx("coin"), 200);
   offers = rewardOffers(run, rng);
   screen = "reward";
   render();
@@ -160,6 +165,7 @@ function tapCard(i: number) {
     return;
   }
   mode = { card: i, id: base(id), up: isUp(id), name: cardName(id), step: 0, used: false };
+  sfx("tap");
   render();
 }
 
@@ -187,8 +193,11 @@ function tapDie(k: number) {
     f.dice[m.target].v = d.v;
     useCard(f, m.card);
     say(f, `Copy: die ${m.target + 1} is now ${d.v}`);
+    const changed = m.target;
     mode = null;
+    sfx("card");
     render();
+    pulse(dieEl(changed), "pop");
     return;
   }
   if (m.id === "reroll") {
@@ -205,10 +214,12 @@ function tapDie(k: number) {
     m.step++;
     if (m.step >= 2) mode = null;
     render();
-    if (m.step < 2) shakeDie(k);
+    sfx("roll");
+    rollDice([k]);
     return;
   }
   const before = d.v;
+  const hpBefore = run.hp;
   if (m.id === "shield") {
     d.slot = "grd";
     d.dbl = true;
@@ -220,18 +231,36 @@ function tapDie(k: number) {
   useCard(f, m.card);
   say(f, `${m.name}: die ${k + 1} ${before} → ${d.v}`);
   mode = null;
+  sfx("card");
+  if (hpBefore > run.hp) buzz(40);
   if (run.hp <= 0) {
     run.hp = 0;
     screen = "lose";
+    sfx("lose");
   }
   render();
+  if (m.id === "echo") rollDice([k]);
+  else pulse(dieEl(k), "pop");
 }
 
 function endTurn() {
   if (busy) return;
   mode = null;
+  const enemyAttacks = enemyMove(f)[0] === "atk";
+  const hpBefore = run.hp;
   const res = resolveTurn(run, f);
+  const hurt = run.hp < hpBefore;
   float(res.dmg ? `-${res.dmg}` : "Blocked");
+  sfx(res.dmg ? "hit" : "block");
+  if (!res.enemyDead) {
+    hitFx = { enemy: res.dmg > 0, hurt };
+    setTimeout(() => {
+      if (hurt) {
+        sfx("hurt");
+        buzz(90);
+      } else if (enemyAttacks) sfx("block");
+    }, 220);
+  }
   if (res.enemyDead) {
     winFight();
     return;
@@ -239,6 +268,7 @@ function endTurn() {
   f.log = [res.lines.join(" ")];
   if (res.playerDead) {
     screen = "lose";
+    setTimeout(() => sfx("lose"), 350);
     render();
     return;
   }
@@ -250,6 +280,7 @@ function endTurn() {
     setTimeout(() => {
       if (f !== fx) return;
       const p = applyPoison(f);
+      sfx("poison");
       res.lines.push(`Toxic poison deals ${p}.`);
       f.log = [res.lines.join(" ")];
       poisonFx = p;
@@ -322,12 +353,12 @@ function float(txt: string) {
   setTimeout(() => el.remove(), 900);
 }
 
-function shakeDie(k: number) {
-  const b = app.querySelector<HTMLElement>(`[data-die="${k}"]`);
-  if (!b) return;
-  b.classList.remove("shake");
-  void b.offsetWidth;
-  b.classList.add("shake");
+const dieEl = (k: number) => app.querySelector<HTMLElement>(`[data-die="${k}"]`);
+
+/** Tumble these dice, then land on their real faces. */
+function rollDice(ks: number[]) {
+  const els = ks.map(dieEl).filter((e): e is HTMLElement => !!e);
+  tumble(els, (v) => PIPS[v], ks.map((k) => f.dice[k].v));
 }
 
 function hint() {
@@ -485,7 +516,7 @@ function fightHTML() {
   <div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div>
   <div class="row small" style="margin-top:-6px"><span>Fight ${run.fight + 1} of ${ENEMIES.length}</span><button class="deckbtn" id="deck">Deck (${run.deck.length})</button></div>
   ${showDeck ? deckHTML() : ""}
-  <div class="panel${poisonFx ? " toxic" : ""}">
+  <div class="panel${poisonFx ? " toxic" : ""}" id="foe">
     <div class="row"><span class="name ${nameCls(e)}">${e.name}${isElite(run) ? " " + eliteTag : ""}</span><span class="intent ${kind}">Next: ${kind === "atk" ? "Attack" : "Guard"} ${amt}</span></div>
     <div class="bar"><i style="width:${(e.hpNow / e.hp) * 100}%"></i></div>
     <div class="row small" style="margin-top:4px"><span>${e.hpNow} / ${e.hp} HP</span><span>${e.block ? `Block ${e.block}` : ""}</span></div>${bubbles}
@@ -501,7 +532,7 @@ function fightHTML() {
     .map((id, i) => `<button class="card ${mode?.card === i && !mode.used ? "sel" : ""} ${off(id) ? "off" : ""}" data-card="${i}" data-hold="${id}" ${off(id) ? 'aria-disabled="true"' : ""}><b>${cardName(id)}</b><span>${cardText(id)}</span></button>`)
     .join("")}</div>
   <button class="btn" id="end">End turn</button>
-  <div class="panel"><div class="row"><span class="name">You</span><span class="small">${run.hp} / ${CONFIG.hp} HP</span></div><div class="bar me"><i style="width:${(Math.max(0, run.hp) / CONFIG.hp) * 100}%"></i></div></div>
+  <div class="panel" id="me"><div class="row"><span class="name">You</span><span class="small">${run.hp} / ${CONFIG.hp} HP</span></div><div class="bar me"><i style="width:${(Math.max(0, run.hp) / CONFIG.hp) * 100}%"></i></div></div>
   <div class="log">${f.log.map((l) => `<div>${l}</div>`).join("")}</div>
   ${RULES}`;
 }
@@ -586,11 +617,32 @@ function render() {
     mode = null;
     render();
   });
+  if (hitFx) {
+    const fx = hitFx;
+    hitFx = null;
+    if (fx.enemy) pulse(app.querySelector("#foe"), "jolt");
+    if (fx.hurt) {
+      pulse(app.querySelector("#me"), "jolt");
+      pulse(app, "hurtshake");
+      const flash = document.createElement("div");
+      flash.className = "hurtflash";
+      document.body.appendChild(flash);
+      setTimeout(() => flash.remove(), 450);
+    }
+  }
   if (rolled) {
     rolled = false;
-    f.dice.forEach((_, k) => shakeDie(k));
+    setTimeout(() => sfx("roll"), 120);
+    rollDice(f.dice.map((_, k) => k));
   }
 }
+
+// One listener for the sound button, which sits in the top bar of every screen.
+app.addEventListener("click", (e) => {
+  if (!(e.target as HTMLElement).closest("#mute")) return;
+  toggleMute();
+  render();
+});
 
 // ---------- Hold a card or skin to see its details ----------
 

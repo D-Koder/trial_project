@@ -99,3 +99,18 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .stat b{display:block;font:22px/1 "Archivo Black",sans-serif;margin:2px 0}
 .stat.coin b{color:#ffc65c}.stat.hp b{color:#6fcf7a}
 .sub2{font-size:12px;color:var(--dim)}
+/* Game feel */
+.pill.mute{cursor:pointer;color:var(--ink,#eee);font:inherit;font-size:11px}
+.pill.mute[aria-pressed="true"]{opacity:.6}
+.die.rolling{animation:tumble .45s ease-out}
+@keyframes tumble{0%{transform:translateY(-14px) rotate(-25deg)}35%{transform:translateY(4px) rotate(18deg)}65%{transform:translateY(-4px) rotate(-8deg)}100%{transform:none}}
+.die.land{animation:land .18s ease-out}
+@keyframes land{0%{transform:scale(1.12)}100%{transform:scale(1)}}
+.die.pop{animation:land .22s ease-out}
+.jolt{animation:jolt .32s}
+@keyframes jolt{0%,100%{transform:none;box-shadow:none}20%{transform:translateX(-7px);box-shadow:0 0 0 2px #ff5a4a88 inset}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+.hurtshake{animation:hurtshake .3s}
+@keyframes hurtshake{0%,100%{transform:none}25%{transform:translate(-5px,2px)}50%{transform:translate(4px,-2px)}75%{transform:translate(-2px,1px)}}
+.hurtflash{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle,transparent 45%,#ff2a1a55);animation:fade .45s forwards;z-index:50}
+@keyframes fade{to{opacity:0}}
+@media(prefers-reduced-motion:reduce){.die.rolling,.die.land,.die.pop,.jolt,.hurtshake{animation:none}.hurtflash{display:none}}

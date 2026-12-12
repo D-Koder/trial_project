@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ENEMIES, LIMITS, STARTER, type DeckCard } from "./data.ts";
 import {
+  echoRolls,
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
@@ -298,5 +299,16 @@ describe("token unlocks", () => {
     startTurn(run, f, seeded(4));
     expect(f.dice.length).toBe(4);
     expect(f.dice[3].v).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("echo", () => {
+  it("base Echo rolls once and keeps the higher face", () => {
+    const seq = [2];
+    expect(echoRolls(4, false, () => seq.shift()!)).toEqual({ rolls: [2], v: 4 });
+  });
+  it("upgraded Echo rolls twice and keeps the highest", () => {
+    const seq = [5, 3];
+    expect(echoRolls(2, true, () => seq.shift()!)).toEqual({ rolls: [5, 3], v: 5 });
   });
 });

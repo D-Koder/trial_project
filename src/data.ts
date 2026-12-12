@@ -17,7 +17,7 @@ export const CARDS = {
   reroll: { n: "Reroll", t: "Reroll up to 2 dice, then draw a card", u: "Reroll up to 2 dice, then draw a card. Free: uses no play", free: true },
   copy: { n: "Copy", t: "Tap a die, then the die to copy", u: "Copy one die onto another. Free: uses no play", free: true },
   hammer: { n: "Hammer", t: "Set a die to 6. You lose 2 HP", u: "Set a die to 6. No HP cost" },
-  shield: { n: "Shield", t: "Set a die to Guard. It blocks double this turn", u: "Set a die to Guard, blocks double. Free: uses no play", free: true },
+  shield: { n: "Shield", t: "Set a die to Guard, locked there this turn. It blocks double", u: "Set a die to Guard, locked this turn, blocks double. Free: uses no play", free: true },
   hone: { n: "Hone", t: "+2 to a die", u: "+3 to a die" },
   pebble: { n: "Pebble", t: "+1 to a die showing 3 or less", u: "+1 to any die" },
   echo: { n: "Echo", t: "Free: reroll a die, keep the higher", u: "Free: roll a die twice more, keep the highest", freeBase: true },

@@ -240,6 +240,12 @@ export function canTargetDie(card: CardId, copyStep: number, die: Die, up = fals
   return card === "copy" && copyStep === 1;
 }
 
+/** Echo rolls the die once (twice when upgraded) and keeps the highest of all faces seen. */
+export function echoRolls(v: number, up: boolean, roll: () => number): { rolls: number[]; v: number } {
+  const rolls = up ? [roll(), roll()] : [roll()];
+  return { rolls, v: Math.max(v, ...rolls) };
+}
+
 /** Effect of a one-die card. Returns the new value and any HP cost. */
 export function cardEffect(card: CardId, up: boolean, v: number, roll: () => number): { v: number; hpCost: number } {
   switch (card) {
@@ -249,7 +255,7 @@ export function cardEffect(card: CardId, up: boolean, v: number, roll: () => num
     case "hone": return { v: clamp(v + (up ? 3 : 2)), hpCost: 0 };
     case "flip": return { v: 7 - v, hpCost: 0 };
     case "hammer": return { v: 6, hpCost: up ? 0 : 2 };
-    case "echo": return { v: Math.max(v, roll(), up ? roll() : 0), hpCost: 0 };
+    case "echo": return { v: echoRolls(v, up, roll).v, hpCost: 0 };
     default: return { v, hpCost: 0 };
   }
 }

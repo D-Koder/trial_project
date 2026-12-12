@@ -9,7 +9,7 @@ import {
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
-  upgradeFace, upgraded, useCard, drawCards, applyPerk, restAtForge, buySpareDie, canBuySpare, maxHp,
+  upgradeFace, upgraded, useCard, drawCards, applyPerk, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
 import { buzz, isMuted, isTumbling, pulse, reducedMotion, sfx, toggleMute, tumble } from "./fx.ts";
@@ -183,14 +183,14 @@ function tapCard(i: number) {
 function tapDie(k: number) {
   const d = f.dice[k];
   if (!mode) {
-    if (d.slot === "grd") {
-      // Guard is a commitment: it stays on defence until End turn.
-      say(f, `Die ${k + 1} is locked on Guard until End turn.`);
+    if (d.dbl) {
+      // A die you played Shield on stays on Guard until End turn.
+      say(f, `Die ${k + 1} is shielded, so it stays on Guard until End turn.`);
       buzz(20);
       render();
       return;
     }
-    d.slot = "grd";
+    d.slot = d.slot === "atk" ? "grd" : "atk";
     sfx("tap");
     render();
     return;
@@ -239,16 +239,26 @@ function tapDie(k: number) {
   }
   const before = d.v;
   const hpBefore = run.hp;
+  let echoed: number[] = [];
   if (m.id === "shield") {
     d.slot = "grd";
     d.dbl = true;
+  } else if (m.id === "echo") {
+    const r = echoRolls(d.v, m.up, () => rollFace(run.dice[k], rng));
+    echoed = r.rolls;
+    d.v = r.v;
   } else {
     const r = cardEffect(m.id, m.up, d.v, () => rollFace(run.dice[k], rng));
     d.v = r.v;
     run.hp -= r.hpCost;
   }
   useCard(f, m.card);
-  say(f, `${m.name}: die ${k + 1} ${before} → ${d.v}`);
+  say(
+    f,
+    m.id === "echo"
+      ? `${m.name}: die ${k + 1} rolled ${echoed.join(" then ")}, kept ${d.v}`
+      : `${m.name}: die ${k + 1} ${before} → ${d.v}`,
+  );
   mode = null;
   if (hpBefore > run.hp) buzz(40);
   if (run.hp <= 0) {
@@ -257,7 +267,10 @@ function tapDie(k: number) {
     sfx("lose");
   }
   render();
-  if (screen === "fight") faceFx(m.id, k, d.v - before, before);
+  if (screen === "fight") {
+    if (m.id === "echo") echoFx(k, echoed, before);
+    else faceFx(m.id, k, d.v - before, before);
+  }
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -533,6 +546,34 @@ function rollDice(ks: number[]) {
   tumble(els, (v) => PIPS[v], ks.map((k) => f.dice[k].v));
 }
 
+/**
+ * Echo: show every roll in turn (one, or two when upgraded), then settle on the
+ * face that was kept, so you can see it really rolled.
+ */
+function echoFx(k: number, rolls: number[], from: number) {
+  const el = dieEl(k);
+  if (!el || reducedMotion()) return;
+  const kept = f.dice[k].v;
+  setPips(el, from);
+  pendingFx++;
+  const ROLL_MS = 520;
+  rolls.forEach((r, i) =>
+    setTimeout(() => {
+      if (!el.isConnected) return;
+      sfx("roll");
+      tumble([el], (v) => PIPS[v], [r], 0);
+    }, i * ROLL_MS),
+  );
+  setTimeout(() => {
+    pendingFx--;
+    if (!el.isConnected) return;
+    if (rolls[rolls.length - 1] !== kept) {
+      setPips(el, kept);
+      pulse(el, "land");
+    }
+  }, rolls.length * ROLL_MS);
+}
+
 /** Each card that changes a die gets its own animation and sound. */
 let pendingFx = 0;
 function setPips(el: HTMLElement, v: number) {
@@ -631,7 +672,7 @@ function faceFx(card: CardId, k: number, change = 0, from?: number) {
 function hint() {
   if (!mode)
     return f.plays > 0 || f.hand.some(isFree)
-      ? "Tap a die to lock it on Guard until End turn. Tap a card to use it."
+      ? "Tap a die to switch it between Attack and Guard. Tap a card to use it."
       : "No card plays left. Set your dice and end the turn.";
   if (mode.id === "copy") return mode.step === 0 ? "Copy: tap the die to change." : "Copy: now tap the die to copy from.";
   if (mode.id === "reroll") return mode.used ? "Reroll: tap one more die, or press Done." : "Reroll: tap a die to reroll.";
@@ -770,7 +811,7 @@ function endHTML() {
 const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Each turn you roll your dice (3, or 4 with the spare die) and draw 3 cards. You can play 2 cards.</li>
   <li>Cards change dice faces. Tap a card, then tap a die.</li>
-  <li>Dice start on Attack. Tap a die to put it on Guard. Once on Guard it stays there until End turn, so choose with care. Attack dice add up to your damage. Guard dice block the enemy's hit.</li>
+  <li>Dice start on Attack. Tap a die to switch it between Attack and Guard. A die you play Shield on stays on Guard until End turn. Attack dice add up to your damage. Guard dice block the enemy's hit.</li>
   <li>Two or more Attack dice with the same face get +2 damage each.</li>
   <li>The enemy shows its next move. Win 6 fights to win the run. Your HP carries over.</li>
   <li>The last enemy locks one die each turn, so cards can't change it. You can still copy a locked die onto another one.</li>

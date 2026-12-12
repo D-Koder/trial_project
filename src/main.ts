@@ -69,6 +69,8 @@ let sel: Sel = null;
 let forgeMsg = "";
 let prepMsg = "";
 let unlockMsg = "";
+let quitArmed = false;
+let quitT: number | undefined;
 let forgeTab: "shop" | "upgrade" | "remove" = "shop";
 
 const eliteTag = '<span class="rare elite">Elite</span>';
@@ -417,6 +419,33 @@ function resetShop() {
   show({ ok: true, msg: "Shop reset with new offers. 1 run token used." });
 }
 
+// ---------- Give up ----------
+
+/** The Give up button needs a second tap within 3 seconds, so it isn't pressed by mistake. */
+const quitBtn = () =>
+  `<button class="deckbtn quit ${quitArmed ? "armed" : ""}" id="quit">${quitArmed ? "Tap again to give up" : "Give up run"}</button>`;
+
+function giveUp() {
+  if (busy) return;
+  clearTimeout(quitT);
+  if (!quitArmed) {
+    quitArmed = true;
+    render();
+    quitT = window.setTimeout(() => {
+      quitArmed = false;
+      const b = app.querySelector<HTMLElement>("#quit");
+      if (b) { b.textContent = "Give up run"; b.classList.remove("armed"); } // no redraw: keeps animations
+    }, 3000);
+    return;
+  }
+  quitArmed = false;
+  run.gaveUp = true;
+  run.tokenGiven = true; // a run you give up earns no token
+  mode = null;
+  screen = "lose";
+  render();
+}
+
 // ---------- Unlocks ----------
 
 /** The perk picker and Unlocks button show only before fight 1 of a run. */
@@ -651,7 +680,7 @@ function prepHTML() {
   <div class="panel"><p class="small sub">Skin</p><div class="chips">${skinChips()}</div><p class="small" style="margin-top:6px">${SKINS[run.skin].b}</p></div>
   <div class="panel"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
   <p class="small sub">Left out: ${run.bench.length} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
-  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button>`;
+  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button>${quitBtn()}`;
 }
 
 function forgeHTML() {
@@ -702,7 +731,7 @@ function forgeHTML() {
   <div class="tabs">${tab("shop", "Shop")}${tab("upgrade", "Upgrade")}${tab("remove", "Remove")}</div>
   <div class="panel">${body}</div>
   <div class="panel fbar">${forgeMsg ? `<p class="small msg">${forgeMsg}</p>` : ""}${bar}</div>
-  <button class="btn" id="leave">Leave the forge</button>`;
+  <button class="btn" id="leave">Leave the forge</button>${quitBtn()}`;
 }
 
 function rewardHTML() {
@@ -717,7 +746,7 @@ function rewardHTML() {
   </div>
   <p class="small">Pick one ${elite ? "upgraded " : ""}card. You get 1 copy of it in your deck. ${next}</p><div class="picks">${offers
     .map((id, i) => `<button class="card" data-pick="${i}" data-hold="${id}"><b>${cardName(id)}${isUp(id) ? '<span class="rare">Rare</span>' : ""}</b><span>${cardText(id)}</span></button>`)
-    .join("")}<button class="btn ghost" data-pick="-1">Skip</button></div>`;
+    .join("")}<button class="btn ghost" data-pick="-1">Skip</button></div>${quitBtn()}`;
 }
 
 function endHTML() {
@@ -726,8 +755,13 @@ function endHTML() {
     store.set("csd_tokens", tokens);
   }
   const won = screen === "win";
-  const line = won ? `You beat all ${ENEMIES.length} fights with ${run.hp} HP left.` : `You fell in fight ${run.fight + 1} of ${ENEMIES.length}.`;
-  return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">You earned 1 run token. You have ${tokens}. Spend tokens on Unlocks before your next fight 1, or 1 at the forge to reset the shop.</p></div><button class="btn" id="again">Start a new run</button>`;
+  const line = won
+    ? `You beat all ${ENEMIES.length} fights with ${run.hp} HP left.`
+    : run.gaveUp ? `You gave up in fight ${run.fight + 1} of ${ENEMIES.length}.` : `You fell in fight ${run.fight + 1} of ${ENEMIES.length}.`;
+  const tok = run.gaveUp
+    ? `A run you give up earns no token. You have ${plural(tokens, "token")}.`
+    : `You earned 1 run token. You have ${tokens}. Spend tokens on Unlocks before your next fight 1, or 1 at the forge to reset the shop.`;
+  return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : run.gaveUp ? "Run ended" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">${tok}</p></div><button class="btn" id="again">Start a new run</button>`;
 }
 
 const RULES = `<details class="rules"><summary>How to play</summary><ul>
@@ -773,7 +807,7 @@ function fightHTML() {
   <button class="btn" id="end">End turn</button>
   <div class="panel" id="me"><div class="row"><span class="name">You</span><span class="small">${run.hp} / ${maxHp(run)} HP</span></div><div class="bar me"><i style="width:${(Math.max(0, run.hp) / maxHp(run)) * 100}%"></i></div></div>
   <div class="log">${f.log.map((l) => `<div>${l}</div>`).join("")}</div>
-  ${RULES}`;
+  ${RULES}${quitBtn()}`;
 }
 
 function on(sel: string, fn: (el: HTMLElement) => void) {
@@ -946,6 +980,7 @@ function draw() {
 
 // One listener for the sound button, which sits in the top bar of every screen.
 app.addEventListener("click", (e) => {
+  if ((e.target as HTMLElement).closest("#quit")) return giveUp();
   if (!(e.target as HTMLElement).closest("#mute")) return;
   toggleMute();
   render();

@@ -57,6 +57,7 @@ export interface Run {
   drops: number; // cards removed this run
   faceDrops: number; // dice faces removed this run
   tokenGiven: boolean;
+  gaveUp?: boolean; // ended with Give up: no run token
   maxHp?: number; // missing in older saves: CONFIG.hp
   perk?: PerkId | null; // starting perk picked for this run
   perkSet?: boolean; // true once the perk has been applied (fight 1 started)

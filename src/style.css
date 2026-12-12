@@ -143,3 +143,4 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .cube .face{position:absolute;left:0;top:0;box-sizing:border-box;border-radius:18px;background:var(--bone);color:var(--boneInk);box-shadow:inset 0 -6px 0 var(--boneSh),inset 0 0 0 1px #0002;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);backface-visibility:hidden}
 .cube .p{width:62%;aspect-ratio:1;border-radius:50%;background:var(--boneInk);place-self:center}
 .cubewrap.atk .face{outline:4px solid var(--ember)}.cubewrap.grd .face{outline:4px solid var(--guard)}
+.quit{display:block;margin:18px auto 4px;background:transparent;color:#a8998a;border-color:#3a3129}.quit.armed{color:#ffb4a2;border-color:var(--ember)}

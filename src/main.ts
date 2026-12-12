@@ -171,8 +171,8 @@ function tapDie(k: number) {
     return;
   }
   const m = mode;
-  if (!canTargetDie(m.id, m.step, d)) {
-    say(f, "That die is locked. You can still copy from it.");
+  if (!canTargetDie(m.id, m.step, d, m.up)) {
+    say(f, d.lock ? "That die is locked. You can still copy from it." : "Pebble only works on a die showing 3 or less.");
     render();
     return;
   }
@@ -337,6 +337,7 @@ function hint() {
       : "No card plays left. Set your dice and end the turn.";
   if (mode.id === "copy") return mode.step === 0 ? "Copy: tap the die to change." : "Copy: now tap the die to copy from.";
   if (mode.id === "reroll") return mode.used ? "Reroll: tap one more die, or press Done." : "Reroll: tap a die to reroll.";
+  if (mode.id === "pebble" && !mode.up) return "Pebble: tap a die showing 3 or less.";
   return `${mode.name}: tap a die.`;
 }
 

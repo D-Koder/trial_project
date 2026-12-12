@@ -224,7 +224,8 @@ export function guardTotal(dice: Die[], skin: SkinId) {
 }
 
 /** Can this card act on this die? A locked die can't be changed, but Copy can copy from it. */
-export function canTargetDie(card: CardId, copyStep: number, die: Die) {
+export function canTargetDie(card: CardId, copyStep: number, die: Die, up = false) {
+  if (card === "pebble" && !up && die.v > 3) return false;
   if (!die.lock) return true;
   return card === "copy" && copyStep === 1;
 }
@@ -234,6 +235,7 @@ export function cardEffect(card: CardId, up: boolean, v: number, roll: () => num
   switch (card) {
     case "nudgeUp": return { v: clamp(v + (up ? 2 : 1)), hpCost: 0 };
     case "nudgeDown": return { v: clamp(v - (up ? 2 : 1)), hpCost: 0 };
+    case "pebble": return { v: clamp(v + 1), hpCost: 0 };
     case "hone": return { v: clamp(v + (up ? 3 : 2)), hpCost: 0 };
     case "flip": return { v: 7 - v, hpCost: 0 };
     case "hammer": return { v: 6, hpCost: up ? 0 : 2 };

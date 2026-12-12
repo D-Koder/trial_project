@@ -19,6 +19,7 @@ export const CARDS = {
   hammer: { n: "Hammer", t: "Set a die to 6. You lose 2 HP", u: "Set a die to 6. No HP cost" },
   shield: { n: "Shield", t: "Set a die to Guard. It blocks double this turn", u: "Set a die to Guard, blocks double. Free: uses no play", free: true },
   hone: { n: "Hone", t: "+2 to a die", u: "+3 to a die" },
+  pebble: { n: "Pebble", t: "+1 to a die showing 3 or less", u: "+1 to any die" },
   echo: { n: "Echo", t: "Free: reroll a die, keep the higher", u: "Free: roll a die twice more, keep the highest", freeBase: true },
 } satisfies Record<string, CardDef>;
 
@@ -26,7 +27,8 @@ export type CardId = keyof typeof CARDS;
 /** A card in a deck: a base id, or a base id with "+" when upgraded. */
 export type DeckCard = CardId | `${CardId}+`;
 
-export const STARTER: DeckCard[] = ["nudgeUp", "nudgeDown", "flip", "flip", "reroll", "copy", "hammer", "shield"];
+export const STARTER: DeckCard[] = ["nudgeUp", "nudgeDown", "flip", "flip", "hammer", "shield", "pebble", "pebble"];
+/** Pebble is a weak starter-only card: it never shows up as a reward or in the shop. */
 export const REWARDS: CardId[] = ["nudgeUp", "nudgeDown", "flip", "reroll", "copy", "hammer", "shield", "hone", "echo"];
 
 export type MoveKind = "atk" | "grd";

@@ -109,9 +109,9 @@ describe("deck limits", () => {
 
   it("you can leave out only 1 card and need at least 8 to fight", () => {
     const run = createRun(seeded(1));
-    expect(benchCard(run, "copy")).toMatch(/at least 8/);
+    expect(benchCard(run, "flip")).toMatch(/at least 8/);
     run.deck.push("hone");
-    expect(benchCard(run, "copy")).toBeNull();
+    expect(benchCard(run, "flip")).toBeNull();
     run.deck.push("echo");
     expect(benchCard(run, "hammer")).toMatch(/only 1/);
   });
@@ -125,7 +125,7 @@ describe("forge prices", () => {
     const ups = [cardUpPrice(run)];
     upgradeCard(run, "hone");
     ups.push(cardUpPrice(run));
-    upgradeCard(run, "copy");
+    upgradeCard(run, "flip");
     ups.push(cardUpPrice(run));
     expect(ups).toEqual([2, 5, 8]);
 
@@ -206,5 +206,30 @@ describe("Reroll and Echo boost", () => {
     expect(got.length).toBe(1);
     expect(f.hand).toEqual(got);
     expect(f.discard.length).toBe(0);
+  });
+});
+
+describe("Pebble filler card", () => {
+  it("starts in the deck twice and replaces Copy and Reroll", () => {
+    expect(STARTER.filter((c) => c === "pebble").length).toBe(2);
+    expect(STARTER).not.toContain("copy");
+    expect(STARTER).not.toContain("reroll");
+    expect(STARTER.length).toBe(LIMITS.minDeck);
+  });
+
+  it("only hits dice showing 3 or less until upgraded", () => {
+    expect(canTargetDie("pebble", 0, die(3))).toBe(true);
+    expect(canTargetDie("pebble", 0, die(4))).toBe(false);
+    expect(canTargetDie("pebble", 0, die(4), true)).toBe(true);
+    expect(cardEffect("pebble", false, 2, () => 1).v).toBe(3);
+  });
+
+  it("never shows up as a reward or in the shop", () => {
+    const rng = seeded(3);
+    for (let k = 0; k < 30; k++) {
+      const run = createRun(rng);
+      expect(rewardOffers(run, rng).some((o) => String(o).startsWith("pebble"))).toBe(false);
+      expect(JSON.stringify(makeShop(run, rng))).not.toContain("pebble");
+    }
   });
 });

@@ -563,7 +563,15 @@ function on(sel: string, fn: (el: HTMLElement) => void) {
   app.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => fn(b)));
 }
 
+let lastScreen: Screen | null = null;
+
 function render() {
+  // A new screen starts at the top. Otherwise it keeps the old screen's scroll, e.g. the
+  // reward screen opened scrolled down because End turn sits low on the fight screen.
+  if (screen !== lastScreen) {
+    lastScreen = screen;
+    window.scrollTo(0, 0);
+  }
   if (screen === "prep") {
     app.innerHTML = prepHTML();
     on("[data-wear]", (b) => wear(b.dataset.wear as SkinId));

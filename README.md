@@ -9,7 +9,11 @@ npm install
 npm run dev
 ```
 
-Then open the address it prints. To play on your phone, run `npm run dev -- --host` and open the network address on a phone on the same Wi-Fi.
+Then open the address it prints.
+
+## Play online
+
+Every push to main builds the game and publishes it to GitHub Pages at https://d-koder.github.io/trial_project/. Pages has to be turned on once: Settings > Pages > Source: GitHub Actions. To play on your phone, run `npm run dev -- --host` and open the network address on a phone on the same Wi-Fi.
 
 ## Other commands
 

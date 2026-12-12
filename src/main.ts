@@ -485,6 +485,10 @@ function unlocksHTML() {
   ${unlockMsg ? `<p class="small msg">${unlockMsg}</p>` : ""}<button class="btn" id="back">Back</button>`;
 }
 
+/** True when there's an unlock you don't own yet and have enough tokens for. */
+const canAffordUnlock = () =>
+  (Object.keys(PERKS) as PerkId[]).some((id) => !has(id) && tokens >= PERKS[id].cost) || (!has("spare") && tokens >= SPARE.cost);
+
 function perkPanel() {
   const owned = (Object.keys(PERKS) as PerkId[]).filter(has);
   const cur = run.perk && has(run.perk) ? run.perk : null;
@@ -493,7 +497,7 @@ function perkPanel() {
       owned.map((id) => `<button class="chip ${cur === id ? "on" : ""}" data-perk="${id}">${PERKS[id].n}</button>`).join("")
     : "";
   const text = cur ? PERKS[cur].t : owned.length ? "No perk this run." : "Spend run tokens in Unlocks to get perks and the spare die.";
-  return `<div class="panel"><div class="row"><p class="small sub" style="margin:0">Starting perk</p><button class="ubtn" id="unlocks">Unlocks · ${plural(tokens, "token")}</button></div>${chips ? `<div class="chips" style="margin-top:8px">${chips}</div>` : ""}<p class="small" style="margin-top:6px">${text}</p></div>`;
+  return `<div class="panel"><div class="row"><p class="small sub" style="margin:0">Starting perk</p><button class="ubtn" id="unlocks">${canAffordUnlock() ? "Buy unlocks" : "View unlocks"}</button></div>${chips ? `<div class="chips" style="margin-top:8px">${chips}</div>` : ""}<p class="small" style="margin-top:6px">${text}</p></div>`;
 }
 
 function forgeAct(act: "up" | "drop") {

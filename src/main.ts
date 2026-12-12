@@ -1,11 +1,11 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  BENCH_SLOT, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE,
+  ABILITY_TEXT, BENCH_SLOT, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
-  attackTotal, base, benchCard, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
+  abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
@@ -185,14 +185,17 @@ function tapCard(i: number) {
 function tapDie(k: number) {
   const d = f.dice[k];
   if (!mode) {
-    if (d.dbl) {
-      // A die you played Shield on stays on Guard until End turn.
-      say(f, `Die ${k + 1} is shielded, so it stays on Guard until End turn.`);
+    const group = d.chain ? f.dice.filter((x) => x.chain) : [d];
+    const shielded = group.findIndex((x) => x.dbl);
+    if (shielded >= 0) {
+      // A die you played Shield on (and any die chained to it) stays on Guard until End turn.
+      say(f, d.dbl ? `Die ${k + 1} is shielded, so it stays on Guard until End turn.` : `Die ${k + 1} is chained to a shielded die, so it stays on Guard.`);
       buzz(20);
       render();
       return;
     }
-    d.slot = d.slot === "atk" ? "grd" : "atk";
+    const to = d.slot === "atk" ? "grd" : "atk";
+    group.forEach((x) => (x.slot = to));
     sfx("tap");
     render();
     return;
@@ -230,7 +233,7 @@ function tapDie(k: number) {
       const got = drawCards(f, 1, rng);
       if (got.length) drew = ` You drew ${cardName(got[0])}.`;
     } else if (k === m.first) return;
-    d.v = rollFace(run.dice[k], rng);
+    d.v = rollFace(facesOf(run, f, k), rng);
     say(f, `Reroll: die ${k + 1} rolled ${d.v}.${drew}`);
     m.step++;
     if (m.step >= 2) mode = null;
@@ -243,14 +246,15 @@ function tapDie(k: number) {
   const hpBefore = run.hp;
   let echoed: number[] = [];
   if (m.id === "shield") {
+    if (d.chain) f.dice.forEach((x) => x.chain && (x.slot = "grd"));
     d.slot = "grd";
     d.dbl = true;
   } else if (m.id === "echo") {
-    const r = echoRolls(d.v, m.up, () => rollFace(run.dice[k], rng));
+    const r = echoRolls(d.v, m.up, () => rollFace(facesOf(run, f, k), rng));
     echoed = r.rolls;
     d.v = r.v;
   } else {
-    const r = cardEffect(m.id, m.up, d.v, () => rollFace(run.dice[k], rng));
+    const r = cardEffect(m.id, m.up, d.v, () => rollFace(facesOf(run, f, k), rng));
     d.v = r.v;
     run.hp -= r.hpCost;
   }
@@ -740,11 +744,12 @@ function hint() {
 
 function dieHTML(d: Fight["dice"][number], k: number) {
   const target = mode?.id === "copy" && mode.step === 1 && mode.target === k;
-  const cls = ["die", d.slot, d.lock ? "locked" : "", target ? "target" : ""].join(" ");
+  const cls = ["die", d.slot, d.lock ? "locked" : "", d.chain ? "chained" : "", target ? "target" : ""].join(" ");
   const cells = Array.from({ length: 9 }, (_, i) => (PIPS[d.v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
-  const label = `Die ${k + 1}, ${d.v}, ${d.slot === "atk" ? "attack" : "guard"}${d.lock ? ", locked" : ""}`;
+  const quenched = d.q && d.v === 6;
+  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}, ${d.slot === "atk" ? "attack" : "guard"}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
   const tag = d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
-  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}<span class="tag">${tag}</span></button>`;
+  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${quenched ? '<span class="mark q">=4</span>' : ""}<span class="tag">${tag}</span></button>`;
 }
 
 const countOf = (a: DeckCard[]) => {
@@ -774,10 +779,10 @@ const skinChips = () =>
   run.skins.map((id) => `<button class="chip ${run.skin === id ? "on" : ""}" data-wear="${id}" data-hold="skin:${id}">${SKINS[id].n}</button>`).join("");
 
 function prepHTML() {
-  const e = ENEMIES[run.fight];
+  const e = foeAt(run, run.fight);
   const short = run.deck.length < LIMITS.minDeck;
   return `<div class="top"><h1>Get ready</h1>${wallet()}</div><p class="small" style="margin:-6px 0 0">Fight ${run.fight + 1} of ${ENEMIES.length}</p>
-  <div class="panel"><p class="name ${nameCls(e)}">Next: ${e.name}${isElite(run) ? " " + eliteTag : ""}</p>${isElite(run) ? '<p class="small">Elite fight: tougher than usual, but it pays more coins and offers upgraded cards.</p>' : ""}</div>
+  <div class="panel"><p class="name ${nameCls(e)}">Next: ${e.name}${isElite(run) ? " " + eliteTag : ""}</p>${e.ability ? `<p class="small ability">${ABILITY_TEXT[e.ability]}</p>` : e.lock ? '<p class="small ability">Locks one of your dice each turn, so cards can\'t change it.</p>' : ""}${isElite(run) ? '<p class="small">Elite fight: tougher than usual, but it pays more coins and offers upgraded cards.</p>' : ""}</div>
   ${perkOpen() ? perkPanel() : ""}
   <div class="panel"><p class="small sub">Skin · ${SKINS[run.skin].b}</p><div class="chips">${skinChips()}</div>
   <hr class="split"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
@@ -872,7 +877,7 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Dice start on Attack. Tap a die to switch it between Attack and Guard. A die you play Shield on stays on Guard until End turn. Attack dice add up to your damage. Guard dice block the enemy's hit.</li>
   <li>Two or more Attack dice with the same face get +2 damage each.</li>
   <li>The enemy shows its next move. Win 6 fights to win the run. Your HP carries over.</li>
-  <li>The last enemy locks one die each turn, so cards can't change it. You can still copy a locked die onto another one.</li>
+  <li>Fights 1 and 2 are plain. From fight 3, some enemies have an ability, shown under their name before it acts. The boss is the Die Warden (locks a die each turn; you can still copy from it) or the Forge Tyrant (every 2nd turn turns one of your faces into a 1).</li>
   <li>Before each fight you can swap your skin and leave cards out of your deck. You need at least 8 cards and can leave out only 1. Cards you leave out stay yours. You can own at most 2 copies of any card.</li>
   <li>Fights 3, 4 and 5 can be elite, at most 2 a run. You see the Elite tag before the fight. Elites have about a quarter more HP and each move is 1 stronger, but give 4 extra coins and offer upgraded cards.</li>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
@@ -894,7 +899,7 @@ function fightHTML() {
   <div class="panel${poisonFx ? " toxic" : ""}" id="foe">
     <div class="row"><span class="name ${nameCls(e)}">${e.name}${isElite(run) ? " " + eliteTag : ""}</span><span class="intent ${kind}">Next: ${kind === "atk" ? "Attack" : "Guard"} ${amt}</span></div>
     <div class="bar"><i style="width:${(e.hpNow / e.hp) * 100}%"></i></div>
-    <div class="row small" style="margin-top:4px"><span>${e.hpNow} / ${e.hp} HP</span><span>${e.block ? `Block ${e.block}` : ""}</span></div>${bubbles}
+    <div class="row small" style="margin-top:4px"><span>${e.hpNow} / ${e.hp} HP</span><span>${e.block ? `Block ${e.block}` : ""}</span></div>${abilityNote(f) ? `<p class="small ability">${abilityNote(f)}</p>` : ""}${bubbles}
   </div>
   <div class="dice ${f.dice.length > 3 ? "four" : ""}">${f.dice.map(dieHTML).join("")}</div>
   <div class="totals">

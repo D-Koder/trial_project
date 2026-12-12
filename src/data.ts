@@ -34,14 +34,64 @@ export const REWARDS: CardId[] = ["nudgeUp", "nudgeDown", "flip", "reroll", "cop
 export type MoveKind = "atk" | "grd";
 export type Move = readonly [MoveKind, number];
 
+/** Abilities, from fight 3 on. Each one shows on the fight screen before it acts. */
+export type Ability = "quench" | "chain" | "swallow" | "whet" | "tyrant";
+
 export interface Enemy {
   name: string;
   hp: number;
   moves: Move[];
   lock?: boolean; // locks one die each turn
   boss?: boolean;
+  ability?: Ability;
 }
 
+export const ABILITY = {
+  quenchEvery: 2, // Quench Eel: every 2nd turn your 6s count as 4
+  quenchTo: 4,
+  chainDice: 2, // Chain Smith: 2 dice chained each turn
+  swallowEvery: 3, // Crucible Toad: every 3rd turn, at End turn
+  whetStep: 2, // Whetstone Wraith: +2 attack each turn you don't hurt it
+  whetMax: 8,
+  tyrantEvery: 2, // Forge Tyrant: every 2nd turn, your best die's top face becomes a 1 for the fight
+};
+
+/** Fights 1 to 2: plain enemies, no abilities. A run picks 2 of these. */
+export const EARLY: Enemy[] = [
+  { name: "Rust Imp", hp: 18, moves: [["atk", 5], ["atk", 8]] },
+  { name: "Ash Moth", hp: 22, moves: [["atk", 6], ["grd", 5], ["atk", 7]] },
+  { name: "Spark Mite", hp: 15, moves: [["atk", 4]] },
+  { name: "Tin Rat", hp: 20, moves: [["atk", 9], ["grd", 4]] },
+  { name: "Ember Sprite", hp: 16, moves: [["atk", 3], ["atk", 6], ["atk", 9]] },
+];
+
+/** Fights 3 to 5: a run picks 3 of these, easiest first. Some have an ability. */
+export const MIDDLE: Enemy[] = [
+  { name: "Anvil Golem", hp: 30, moves: [["atk", 10], ["grd", 8]] },
+  { name: "Coal Hound", hp: 32, moves: [["atk", 12], ["atk", 4]] },
+  { name: "Slag Knight", hp: 40, moves: [["grd", 10], ["atk", 14]] },
+  { name: "Quench Eel", hp: 30, moves: [["atk", 9], ["atk", 11]], ability: "quench" },
+  { name: "Chain Smith", hp: 32, moves: [["atk", 10], ["grd", 6], ["atk", 12]], ability: "chain" },
+  { name: "Crucible Toad", hp: 34, moves: [["atk", 8], ["atk", 10]], ability: "swallow" },
+  { name: "Whetstone Wraith", hp: 30, moves: [["atk", 7], ["atk", 9]], ability: "whet" },
+];
+
+/** The last fight: a run picks 1 of these. */
+export const BOSSES: Enemy[] = [
+  { name: "Die Warden", hp: 52, moves: [["atk", 9], ["atk", 15]], lock: true, boss: true },
+  { name: "Forge Tyrant", hp: 55, moves: [["atk", 10], ["atk", 14]], boss: true, ability: "tyrant" },
+];
+
+/** Plain-language rule for each ability, for the fight screen and How to play. */
+export const ABILITY_TEXT: Record<Ability, string> = {
+  quench: "Every 2nd turn it quenches your dice: 6s count as 4 that turn.",
+  chain: "Each turn it chains 2 dice. Chained dice must both be on Attack or both on Guard.",
+  swallow: "Every 3rd turn, at End turn, it swallows your rightmost unplayed card for the rest of the fight.",
+  whet: "It gains 2 attack each turn you don't damage it (up to 8). Hitting it resets this.",
+  tyrant: "Every 2nd turn it scorches your best die: its highest face becomes a 1 for the rest of this fight.",
+};
+
+/** The fixed line-up older saves used (also sets the run length: 6 fights). */
 export const ENEMIES: Enemy[] = [
   { name: "Rust Imp", hp: 18, moves: [["atk", 5], ["atk", 8]] },
   { name: "Ash Moth", hp: 22, moves: [["atk", 6], ["grd", 5], ["atk", 7]] },

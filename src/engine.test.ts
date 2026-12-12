@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ENEMIES, LIMITS, STARTER, type DeckCard } from "./data.ts";
+import { BOSSES, EARLY, ENEMIES, LIMITS, MIDDLE, STARTER, type DeckCard, type Enemy } from "./data.ts";
 import {
-  echoRolls, benchSlotCost,
+  echoRolls, benchSlotCost, foeAt, pickFoes, enemyMove, nextTurn, startTurn as st, dieValue,
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
@@ -31,8 +31,9 @@ describe("elites", () => {
     run.elites = [2];
     run.fight = 2;
     expect(isElite(run)).toBe(true);
-    expect(enemyFor(run).hp).toBe(38); // Anvil Golem 30 x 1.25
-    expect(enemyFor(run).moves[0][1]).toBe(ENEMIES[2].moves[0][1] + 1);
+    const plain = foeAt(run, 2);
+    expect(enemyFor(run).hp).toBe(Math.round(plain.hp * 1.25));
+    expect(enemyFor(run).moves[0][1]).toBe(plain.moves[0][1] + 1);
     expect(coinsFor(run)).toBe(10);
   });
 
@@ -347,5 +348,83 @@ describe("extra left-out slots", () => {
     expect(benchCard(run, "hammer")).toMatch(/only 1 card/);
     expect(benchCard(run, "hammer", 3)).toBeNull();
     expect(run.bench.length).toBe(2);
+  });
+});
+
+describe("enemy line-up and abilities", () => {
+  const fightWith = (e: Enemy, seed = 9) => {
+    const run = createRun(seeded(seed));
+    run.foes = [e, e, e, e, e, e];
+    const f = createFight(run, seeded(seed));
+    return { run, f };
+  };
+
+  it("a run gets 2 plain early enemies, 3 middle ones easiest first, then a boss", () => {
+    for (let s = 1; s < 20; s++) {
+      const foes = pickFoes(seeded(s));
+      expect(foes.length).toBe(ENEMIES.length);
+      foes.slice(0, 2).forEach((e) => { expect(EARLY).toContain(e); expect(e.ability).toBeUndefined(); });
+      foes.slice(2, 5).forEach((e) => expect(MIDDLE).toContain(e));
+      expect(foes[2].hp).toBeLessThanOrEqual(foes[3].hp);
+      expect(foes[3].hp).toBeLessThanOrEqual(foes[4].hp);
+      expect(BOSSES).toContain(foes[5]);
+      expect(new Set(foes.map((e) => e.name)).size).toBe(6);
+    }
+  });
+
+  it("an older save with no line-up uses the fixed list", () => {
+    const run = createRun(seeded(1));
+    delete run.foes;
+    expect(foeAt(run, 2).name).toBe(ENEMIES[2].name);
+  });
+
+  it("Quench Eel makes 6s count as 4 every 2nd turn", () => {
+    const { run, f } = fightWith(MIDDLE.find((e) => e.ability === "quench")!);
+    st(run, f, seeded(1));
+    expect(f.dice.every((d) => !d.q)).toBe(true);
+    nextTurn(run, f, seeded(2));
+    expect(f.dice.every((d) => d.q)).toBe(true);
+    expect(dieValue({ v: 6, slot: "atk", lock: false, q: true })).toBe(4);
+    expect(attackTotal([die(6, "atk", { q: true }), die(5)]).t).toBe(9);
+  });
+
+  it("Chain Smith chains 2 dice each turn", () => {
+    const { run, f } = fightWith(MIDDLE.find((e) => e.ability === "chain")!);
+    st(run, f, seeded(1));
+    expect(f.dice.filter((d) => d.chain).length).toBe(2);
+  });
+
+  it("Crucible Toad swallows the rightmost unplayed card on its 3rd turn", () => {
+    const { run, f } = fightWith(MIDDLE.find((e) => e.ability === "swallow")!);
+    st(run, f, seeded(1));
+    nextTurn(run, f, seeded(2));
+    expect(f.e.belly ?? []).toEqual([]);
+    const last = f.hand[f.hand.length - 1];
+    nextTurn(run, f, seeded(3)); // end of turn 2: nothing yet
+    const right = f.hand[f.hand.length - 1];
+    nextTurn(run, f, seeded(4)); // end of turn 3: swallow
+    expect(f.e.belly).toEqual([right]);
+    expect(last).toBeDefined();
+  });
+
+  it("Whetstone Wraith sharpens when not damaged and resets when hit", () => {
+    const { run, f } = fightWith(MIDDLE.find((e) => e.ability === "whet")!);
+    f.dice = [die(1, "grd"), die(1, "grd"), die(1, "grd")];
+    resolveTurn(run, f);
+    expect(f.e.whet).toBe(2);
+    f.e.turn = 0;
+    expect(enemyMove(f)[1]).toBe(f.e.moves[0][1] + 2);
+    f.dice = [die(6), die(6), die(6)];
+    resolveTurn(run, f);
+    expect(f.e.whet).toBe(0);
+  });
+
+  it("Forge Tyrant turns your best die's highest face into a 1 every 2nd turn, this fight only", () => {
+    const { run, f } = fightWith(BOSSES.find((e) => e.ability === "tyrant")!);
+    st(run, f, seeded(1));
+    for (let t = 0; t < 6; t++) nextTurn(run, f, seeded(t + 2));
+    expect(f.e.scorch).toBe(3); // turns 2, 4 and 6
+    expect(f.faces!.flat().filter((v) => v === 1).length).toBe(3 + 3);
+    expect(run.dice.flat()).toEqual([1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6]);
   });
 });

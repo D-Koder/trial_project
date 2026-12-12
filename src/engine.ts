@@ -1,6 +1,6 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
-  BENCH_SLOT, CARDS, CONFIG, COINS, ELITE, ENEMIES, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
+  ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
   SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, STARTER,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
@@ -63,6 +63,7 @@ export interface Run {
   perk?: PerkId | null; // older saves: the one perk picked for this run
   perks?: PerkId[]; // every owned perk, locked in when fight 1 starts
   perkSet?: boolean; // true once the perks have been applied (fight 1 started)
+  foes?: Enemy[]; // this run's 6 enemies (older saves: the fixed ENEMIES list)
 }
 
 export const maxHp = (run: Run) => run.maxHp ?? CONFIG.hp;
@@ -86,8 +87,21 @@ export function createRun(rng: Rng): Run {
     drops: 0,
     faceDrops: 0,
     tokenGiven: false,
+    foes: pickFoes(rng),
   };
 }
+
+/** 2 plain early enemies, 3 middle ones (easiest first), then 1 of the bosses. */
+export function pickFoes(rng: Rng): Enemy[] {
+  const byHp = (a: Enemy, b: Enemy) => a.hp - b.hp;
+  const early = shuffle([...EARLY], rng).slice(0, 2).sort(byHp);
+  const mid = shuffle([...MIDDLE], rng).slice(0, 3).sort(byHp);
+  const boss = BOSSES[Math.floor(rng() * BOSSES.length)];
+  return [...early, ...mid, boss];
+}
+
+/** The enemy waiting at fight i of this run. */
+export const foeAt = (run: Run, i: number): Enemy => run.foes?.[i] ?? ENEMIES[i];
 
 export const isElite = (run: Run) => run.elites.includes(run.fight);
 export const isLastFight = (run: Run) => run.fight >= ENEMIES.length - 1;
@@ -103,7 +117,7 @@ export function eliteOf(e: Enemy): Enemy {
 }
 
 /** The enemy for the current fight, made elite when this fight is elite. */
-export const enemyFor = (run: Run): Enemy => (isElite(run) ? eliteOf(ENEMIES[run.fight]) : ENEMIES[run.fight]);
+export const enemyFor = (run: Run): Enemy => (isElite(run) ? eliteOf(foeAt(run, run.fight)) : foeAt(run, run.fight));
 export const coinsFor = (run: Run) => COINS[run.fight] + (isElite(run) ? ELITE.coins : 0);
 
 /** Token price of the next extra left-out slot, given how many you own. */
@@ -148,6 +162,8 @@ export interface Die {
   slot: "atk" | "grd";
   lock: boolean;
   dbl?: boolean; // Shield: blocks double
+  chain?: boolean; // Chain Smith: chained dice share a side
+  q?: boolean; // Quench Eel: a 6 counts as 4 this turn
 }
 
 export interface FightEnemy extends Enemy {
@@ -155,6 +171,9 @@ export interface FightEnemy extends Enemy {
   block: number;
   turn: number;
   poison: number;
+  whet?: number; // Whetstone Wraith: extra attack built up
+  scorch?: number; // Forge Tyrant: faces scorched so far
+  belly?: DeckCard[]; // Crucible Toad: swallowed cards
 }
 
 export interface Fight {
@@ -166,6 +185,7 @@ export interface Fight {
   discard: DeckCard[];
   plays: number;
   log: string[];
+  faces?: number[][]; // dice faces for this fight (Forge Tyrant can lower them)
 }
 
 export function createFight(run: Run, rng: Rng): Fight {
@@ -179,8 +199,21 @@ export function createFight(run: Run, rng: Rng): Fight {
     discard: [],
     plays: 0,
     log: [],
+    faces: run.dice.map((fc) => [...fc]),
   };
 }
+
+/** Faces die k rolls in this fight. */
+export const facesOf = (run: Run, f: Fight, k: number) => f.faces?.[k] ?? run.dice[k];
+
+const every = (f: Fight, n: number, turn = f.e.turn) => turn % n === n - 1;
+export const quenchTurn = (f: Fight, turn = f.e.turn) => f.e.ability === "quench" && every(f, ABILITY.quenchEvery, turn);
+export const swallowTurn = (f: Fight, turn = f.e.turn) => f.e.ability === "swallow" && every(f, ABILITY.swallowEvery, turn);
+export const tyrantTurn = (f: Fight, turn = f.e.turn) =>
+  f.e.ability === "tyrant" && every(f, ABILITY.tyrantEvery, turn);
+
+/** What a die is worth this turn (Quench Eel makes a 6 count as 4). */
+export const dieValue = (d: Die) => (d.q && d.v === 6 ? ABILITY.quenchTo : d.v);
 
 export const rollFace = (faces: number[], rng: Rng) => faces[Math.floor(rng() * faces.length)];
 
@@ -197,13 +230,37 @@ export const handSize = (run: Run, f: Fight) =>
 export function startTurn(run: Run, f: Fight, rng: Rng) {
   f.block = 0;
   f.plays = CONFIG.plays;
-  f.dice = run.dice.map((faces) => ({ v: rollFace(faces, rng), slot: "atk", lock: false }));
+  if (tyrantTurn(f)) scorch(run, f);
+  f.dice = run.dice.map((_, k) => ({ v: rollFace(facesOf(run, f, k), rng), slot: "atk" as const, lock: false }));
+  if (quenchTurn(f)) {
+    f.dice.forEach((d) => (d.q = true));
+    say(f, `${f.e.name} quenches your dice: 6s count as ${ABILITY.quenchTo} this turn.`);
+  }
+  if (f.e.ability === "chain" && f.dice.length >= ABILITY.chainDice) {
+    const ks = shuffle(f.dice.map((_, k) => k), rng).slice(0, ABILITY.chainDice).sort((a, b) => a - b);
+    ks.forEach((k) => (f.dice[k].chain = true));
+    say(f, `${f.e.name} chains dice ${ks.map((k) => k + 1).join(" and ")}. They share a side.`);
+  }
   if (f.e.lock) {
     const i = Math.floor(rng() * f.dice.length);
     f.dice[i].lock = true;
     say(f, `${f.e.name} locks die ${i + 1}. Cards can't change it.`);
   }
   drawCards(f, handSize(run, f) - f.hand.length, rng);
+}
+
+/** Forge Tyrant: the highest face of your best die becomes a 1 for the rest of the fight. */
+function scorch(run: Run, f: Fight) {
+  const faces = run.dice.map((_, k) => facesOf(run, f, k));
+  const tops = faces.map((fc) => Math.max(...fc));
+  const k = tops.indexOf(Math.max(...tops));
+  const j = faces[k].indexOf(tops[k]);
+  if (tops[k] <= 1) return; // every face is already a 1
+  const to = 1;
+  if (!f.faces) f.faces = run.dice.map((fc) => [...fc]);
+  f.faces[k][j] = to;
+  f.e.scorch = (f.e.scorch ?? 0) + 1;
+  say(f, `${f.e.name} scorches die ${k + 1}: its ${tops[k]} face is now ${to} for this fight.`);
 }
 
 /** Draw n cards, shuffling the discard back in when the draw pile runs out. Returns what was drawn. */
@@ -222,14 +279,39 @@ export function drawCards(f: Fight, n: number, rng: Rng): DeckCard[] {
   return got;
 }
 
-export const enemyMove = (f: Fight): Move => f.e.moves[f.e.turn % f.e.moves.length];
+export function enemyMove(f: Fight): Move {
+  const m = f.e.moves[f.e.turn % f.e.moves.length];
+  return m[0] === "atk" && f.e.whet ? ["atk", m[1] + f.e.whet] : m;
+}
+
+/** A short line about the enemy's ability for this turn, or "" when it has none. */
+export function abilityNote(f: Fight): string {
+  const e = f.e;
+  switch (e.ability) {
+    case "quench":
+      return quenchTurn(f) ? "Quenched: your 6s count as 4 this turn." : "Next turn it quenches: 6s will count as 4.";
+    case "chain": {
+      const ks = f.dice.map((d, k) => (d.chain ? k + 1 : 0)).filter(Boolean);
+      return ks.length ? `Dice ${ks.join(" and ")} are chained: they share a side.` : "";
+    }
+    case "swallow":
+      if (swallowTurn(f)) return "At End turn it swallows your rightmost unplayed card.";
+      return swallowTurn(f, e.turn + 1) ? "It swallows a card at the end of next turn." : "It swallows a card every 3rd turn.";
+    case "whet":
+      return e.whet ? `Sharpened +${e.whet}. Damage it to reset.` : "Gains +2 attack each turn you don't damage it.";
+    case "tyrant":
+      return tyrantTurn(f, e.turn + 1) ? "Next turn it turns your best die's highest face into a 1." : "Every 2nd turn it turns one of your faces into a 1.";
+    default:
+      return "";
+  }
+}
 
 /** Attack total: dice values, plus a bonus of CONFIG.pair for each die in a matching group. */
 export function attackTotal(dice: Die[]) {
   const a = dice.filter((d) => d.slot === "atk");
-  const sum = a.reduce((n, d) => n + d.v, 0);
+  const sum = a.reduce((n, d) => n + dieValue(d), 0);
   const counts: Record<number, number> = {};
-  a.forEach((d) => (counts[d.v] = (counts[d.v] || 0) + 1));
+  a.forEach((d) => (counts[dieValue(d)] = (counts[dieValue(d)] || 0) + 1));
   let bonus = 0;
   Object.values(counts).forEach((k) => {
     if (k >= 2) bonus += k * CONFIG.pair;
@@ -240,7 +322,7 @@ export function attackTotal(dice: Die[]) {
 export function guardTotal(dice: Die[], skin: SkinId) {
   return dice
     .filter((d) => d.slot === "grd")
-    .reduce((n, d) => n + d.v * (d.dbl ? 2 : 1) + (skin === "frost" ? SKIN_BONUS.frostBlock : 0), 0);
+    .reduce((n, d) => n + dieValue(d) * (d.dbl ? 2 : 1) + (skin === "frost" ? SKIN_BONUS.frostBlock : 0), 0);
 }
 
 /** Can this card act on this die? A locked die can't be changed, but Copy can copy from it. */
@@ -318,6 +400,12 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
     e.block += amt;
     lines.push(`${e.name} raises ${amt} block.`);
   }
+  if (e.ability === "whet") {
+    const before = e.whet ?? 0;
+    e.whet = dmg > 0 ? 0 : Math.min(ABILITY.whetMax, before + ABILITY.whetStep);
+    if (e.whet > before) lines.push(`${e.name} sharpens: +${e.whet} attack.`);
+    else if (before && !e.whet) lines.push(`Your hit dulls ${e.name}.`);
+  }
   if (run.hp <= 0) {
     run.hp = 0;
     res.playerDead = true;
@@ -343,6 +431,11 @@ export function applyPoison(f: Fight): number {
 }
 
 export function nextTurn(run: Run, f: Fight, rng: Rng) {
+  if (swallowTurn(f) && f.hand.length) {
+    const c = f.hand.pop()!;
+    (f.e.belly ??= []).push(c);
+    say(f, `${f.e.name} swallows your ${cardName(c)} for the rest of this fight.`);
+  }
   f.e.turn++;
   f.discard.push(...f.hand);
   f.hand = [];

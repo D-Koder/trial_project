@@ -162,3 +162,9 @@ hr.split{border:0;border-top:1px solid var(--line);margin:12px 0 10px}
 .cacts .btn{flex:1;font-size:15px;padding:12px 8px}
 ul.perks{margin:8px 0 0;padding-left:18px;font-size:13px;line-height:1.4}
 ul.perks li{margin:2px 0}
+/* Enemy abilities */
+.ability{margin:6px 0 0;color:#ffb27a}
+.die .mark{position:absolute;top:6px;left:8px;font:10px/1 "Archivo Black",sans-serif;padding:2px 4px;border-radius:4px}
+.die .mark.chain{background:#5a4a3a;color:#f2e6d0}
+.die .mark.q{background:#2d6f8f;color:#fff;left:auto;right:8px}
+.die.chained{outline:2px dashed #b89a6a;outline-offset:2px}

@@ -9,7 +9,7 @@ import {
   upgradeFace, upgraded, useCard, drawCards,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
-import { buzz, isMuted, isTumbling, pulse, sfx, toggleMute, tumble } from "./fx.ts";
+import { buzz, isMuted, isTumbling, pulse, reducedMotion, sfx, toggleMute, tumble } from "./fx.ts";
 
 const rng = Math.random;
 const app = document.getElementById("app")!;
@@ -440,11 +440,24 @@ function setPips(el: HTMLElement, v: number) {
 function faceFx(card: CardId, k: number, change = 0, from?: number) {
   const el = dieEl(k);
   switch (card) {
-    case "flip":
+    case "flip": {
+      sfx("flip");
+      // Roll over like a real die: two quarter turns, old face -> a side face -> opposite face.
+      if (!el || from === undefined || from === f.dice[k].v || reducedMotion()) return pulse(el, "tipover");
+      const to = f.dice[k].v;
+      const sides = [1, 2, 3, 4, 5, 6].filter((v) => v !== from && v !== to);
+      const side = sides[Math.floor(Math.random() * sides.length)];
+      setPips(el, from);
+      pulse(el, "tipover");
+      pendingFx++;
+      setTimeout(() => { if (el.isConnected) setPips(el, side); }, 130);
+      setTimeout(() => { if (el.isConnected) setPips(el, to); pendingFx--; }, 390);
+      return;
+    }
     case "copy": {
       sfx("flip");
-      // Spin like a real die on the table: old face first, new face lands mid-spin.
-      if (!el || from === undefined || from === f.dice[k].v || matchMedia("(prefers-reduced-motion: reduce)").matches) return pulse(el, "spin");
+      // Spin flat on the table: old face first, copied face lands mid-spin.
+      if (!el || from === undefined || from === f.dice[k].v || reducedMotion()) return pulse(el, "spin");
       const to = f.dice[k].v;
       setPips(el, from);
       pulse(el, "spin");

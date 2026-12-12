@@ -493,7 +493,7 @@ function perkPanel() {
       owned.map((id) => `<button class="chip ${cur === id ? "on" : ""}" data-perk="${id}">${PERKS[id].n}</button>`).join("")
     : "";
   const text = cur ? PERKS[cur].t : owned.length ? "No perk this run." : "Spend run tokens in Unlocks to get perks and the spare die.";
-  return `<div class="panel"><div class="row"><p class="small sub" style="margin:0">Starting perk</p><button class="deckbtn" id="unlocks">Unlocks · ${plural(tokens, "token")}</button></div>${chips ? `<div class="chips" style="margin-top:8px">${chips}</div>` : ""}<p class="small" style="margin-top:6px">${text}</p></div>`;
+  return `<div class="panel"><div class="row"><p class="small sub" style="margin:0">Starting perk</p><button class="ubtn" id="unlocks">Unlocks · ${plural(tokens, "token")}</button></div>${chips ? `<div class="chips" style="margin-top:8px">${chips}</div>` : ""}<p class="small" style="margin-top:6px">${text}</p></div>`;
 }
 
 function forgeAct(act: "up" | "drop") {
@@ -676,8 +676,8 @@ function prepHTML() {
   return `<div class="top"><h1>Get ready</h1>${wallet()}</div><p class="small" style="margin:-6px 0 0">Fight ${run.fight + 1} of ${ENEMIES.length}</p>
   <div class="panel"><p class="name ${nameCls(e)}">Next: ${e.name}${isElite(run) ? " " + eliteTag : ""}</p>${isElite(run) ? '<p class="small">Elite fight: tougher than usual, but it pays more coins and offers upgraded cards.</p>' : ""}</div>
   ${perkOpen() ? perkPanel() : ""}
-  <div class="panel"><p class="small sub">Skin</p><div class="chips">${skinChips()}</div><p class="small" style="margin-top:6px">${SKINS[run.skin].b}</p></div>
-  <div class="panel"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
+  <div class="panel"><p class="small sub">Skin · ${SKINS[run.skin].b}</p><div class="chips">${skinChips()}</div>
+  <hr class="split"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
   <p class="small sub">Left out: ${run.bench.length} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
   ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button>${quitBtn()}`;
 }

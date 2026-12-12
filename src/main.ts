@@ -471,18 +471,17 @@ function buyUnlock(id: UnlockId) {
   render();
 }
 
-function unlockRow(id: UnlockId, name: string, text: string, cost: number) {
+function unlockTile(id: UnlockId, name: string, text: string, cost: number) {
   const own = has(id);
-  return `<div class="offer"><div class="otext"><b>${name}</b><span class="small">${text}</span></div><button class="deckbtn" data-unlock="${id}" ${own || tokens < cost ? "disabled" : ""}>${own ? "Unlocked" : plural(cost, "token")}</button></div>`;
+  return `<div class="utile ${own ? "own" : ""}"><b>${name}</b><span class="small">${text}</span><button class="deckbtn" data-unlock="${id}" ${own || tokens < cost ? "disabled" : ""}>${own ? "Unlocked" : plural(cost, "token")}</button></div>`;
 }
 
 function unlocksHTML() {
-  const perks = (Object.keys(PERKS) as PerkId[]).map((id) => unlockRow(id, PERKS[id].n, PERKS[id].t, PERKS[id].cost)).join("");
-  const spare = unlockRow("spare", "Spare die", `Buy a fourth die at the forge for ${SPARE.price} coins, once per run. It rolls ${SPARE.faces.join(", ")}.`, SPARE.cost);
+  const perks = (Object.keys(PERKS) as PerkId[]).map((id) => unlockTile(id, PERKS[id].n, PERKS[id].t, PERKS[id].cost)).join("");
+  const spare = unlockTile("spare", "Spare die", `A 4th die (rolls 1 to 4). Buy it at the forge for ${SPARE.price}c.`, SPARE.cost);
   return `<div class="top"><h1>Unlocks</h1>${wallet()}</div>
-  <p class="small" style="margin:-6px 0 0">Unlocks last for every run. Each run you finish gives 1 token.</p>
-  <div class="panel"><p class="small sub">Starting perks · pick 1 before fight 1</p><div class="shop">${perks}</div></div>
-  <div class="panel"><p class="small sub">Dice</p><div class="shop">${spare}</div></div>
+  <p class="small" style="margin:-6px 0 0">Kept for every run. Pick 1 perk per run.</p>
+  <div class="ugrid"><p class="small sub">Starting perks</p>${perks}<p class="small sub">Dice</p>${spare}</div>
   ${unlockMsg ? `<p class="small msg">${unlockMsg}</p>` : ""}<button class="btn" id="back">Back</button>`;
 }
 

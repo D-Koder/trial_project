@@ -144,3 +144,10 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .cube .p{width:62%;aspect-ratio:1;border-radius:50%;background:var(--boneInk);place-self:center}
 .cubewrap.atk .face{outline:4px solid var(--ember)}.cubewrap.grd .face{outline:4px solid var(--guard)}
 .quit{display:block;margin:18px auto 4px;background:transparent;color:#a8998a;border-color:#3a3129}.quit.armed{color:#ffb4a2;border-color:var(--ember)}
+.ugrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ugrid .sub{grid-column:1/-1;margin:4px 0 -2px}
+.utile{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:12px;padding:9px;background:#0f0c09}
+.utile b{font:14px/1.15 "Archivo Black",sans-serif}
+.utile .small{flex:1;font-size:12px;line-height:1.3}
+.utile .deckbtn{width:100%;margin-top:4px;padding:7px 6px}
+.utile.own{border-color:var(--guard)}

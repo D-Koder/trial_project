@@ -102,12 +102,12 @@ export const LIMITS = { minDeck: 8, maxCopies: 2, maxBench: 1, minFaces: 4 };
 // Run tokens (1 per finished run) buy unlocks that last for every future run.
 
 export const PERKS = {
-  tough: { n: "Tough", t: "Start with 45 max HP instead of 40.", cost: 2 },
+  tough: { n: "Tough", t: "Start with 45 max HP.", cost: 2 },
   pocket: { n: "Pocket money", t: "Start with 4 coins.", cost: 2 },
-  sharp: { n: "Sharp start", t: "One random starter card begins upgraded.", cost: 3 },
-  quick: { n: "Quick hands", t: "Draw 4 cards on the first turn of each fight.", cost: 3 },
-  rest: { n: "Rest stop", t: "Heal 5 HP each time you reach the forge.", cost: 3 },
-  lucky: { n: "Lucky face", t: "Die 1 has a 6 where its 1 was.", cost: 4 },
+  sharp: { n: "Sharp start", t: "1 starter card begins upgraded.", cost: 3 },
+  quick: { n: "Quick hands", t: "Draw 4 cards on each fight's first turn.", cost: 3 },
+  rest: { n: "Rest stop", t: "Heal 5 HP at each forge.", cost: 3 },
+  lucky: { n: "Lucky face", t: "Die 1 gets a 6 in place of its 1.", cost: 4 },
 } satisfies Record<string, { n: string; t: string; cost: number }>;
 
 export type PerkId = keyof typeof PERKS;

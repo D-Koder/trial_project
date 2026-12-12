@@ -708,7 +708,61 @@ function on(sel: string, fn: (el: HTMLElement) => void) {
 
 let lastScreen: Screen | null = null;
 
+// ---------- Saved run ----------
+// The run in progress is saved on this device after every redraw, so a reload or a closed
+// tab carries on from the same screen. Mid-turn it restores the state before End turn.
+const SAVE = "csd_run";
+const SAVE_V = 1;
+interface Saved {
+  v: number;
+  run: Run;
+  f: Fight | null;
+  screen: Screen;
+  offers: DeckCard[];
+  shop: Offer[];
+  forgeTab: "shop" | "upgrade" | "remove";
+}
+function clearSave() {
+  try {
+    localStorage.removeItem(SAVE);
+  } catch {
+    /* storage blocked */
+  }
+}
+function saveRun() {
+  if (busy) return; // mid End turn: keep the last steady state
+  if (screen === "win" || screen === "lose") return clearSave();
+  const s: Saved = { v: SAVE_V, run, f: screen === "fight" ? f : null, screen, offers, shop, forgeTab };
+  store.set(SAVE, s);
+}
+function loadRun(): boolean {
+  const s = store.get<Saved | null>(SAVE, null);
+  if (!s || s.v !== SAVE_V || !s.run || !s.screen || (s.screen === "fight" && !s.f)) return false;
+  try {
+    run = s.run;
+    if (s.f) f = s.f;
+    screen = s.screen;
+    offers = s.offers ?? [];
+    shop = s.shop ?? [];
+    forgeTab = s.forgeTab ?? "shop";
+    mode = null;
+    busy = false;
+    poisonFx = 0;
+    applySkin();
+    render();
+    return true;
+  } catch {
+    clearSave(); // a broken save never blocks the game
+    return false;
+  }
+}
+
 function render() {
+  draw();
+  saveRun();
+}
+
+function draw() {
   // A new screen starts at the top. Otherwise it keeps the old screen's scroll, e.g. the
   // reward screen opened scrolled down because End turn sits low on the fight screen.
   if (screen !== lastScreen) {
@@ -871,4 +925,4 @@ document.addEventListener("contextmenu", (ev) => {
   if ((ev.target as HTMLElement).closest("[data-hold]")) ev.preventDefault();
 });
 
-newRun();
+if (!loadRun()) newRun();

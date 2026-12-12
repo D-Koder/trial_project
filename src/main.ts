@@ -1,7 +1,7 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ELITE, ENEMIES, LIMITS, PERKS, PRICE, SKIN_SPECIAL, SKINS, SPARE,
+  ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
@@ -9,7 +9,7 @@ import {
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
-  upgradeFace, upgraded, useCard, drawCards, applyPerk, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
+  upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
 import { buzz, isMuted, isTumbling, pulse, reducedMotion, sfx, toggleMute, tumble } from "./fx.ts";
@@ -108,10 +108,10 @@ function startFight() {
   busy = false;
   poisonFx = 0;
   mode = null;
-  if (run.perk && !has(run.perk)) run.perk = null;
-  const perkLine = run.fight === 0 ? applyPerk(run, rng) : ""; // the starting perk locks in at fight 1
+  // Every perk you own locks in when fight 1 starts.
+  const perkLines = run.fight === 0 ? applyPerks(run, ownedPerks(), rng) : [];
   f = createFight(run, rng);
-  if (perkLine) say(f, perkLine);
+  perkLines.slice().reverse().forEach((l) => say(f, l));
   screen = "fight";
   turn();
 }
@@ -426,6 +426,11 @@ function buy(n: number) {
 
 function resetShop() {
   if (tokens < 1) return show({ ok: false, msg: "You need 1 run token to reset the shop." });
+  askConfirm("Reset the shop?", `This uses 1 run token. You have ${plural(tokens, "token")}.`, "Reset · 1 token", doResetShop);
+}
+
+function doResetShop() {
+  if (tokens < 1) return;
   tokens--;
   store.set("csd_tokens", tokens);
   shop = makeShop(run, rng);
@@ -461,8 +466,31 @@ function giveUp() {
 
 // ---------- Unlocks ----------
 
-/** The perk picker and Unlocks button show only before fight 1 of a run. */
+/** The perks panel and Unlocks button show only before fight 1 of a run. */
 const perkOpen = () => run.fight === 0 && !run.perkSet;
+const ownedPerks = () => (Object.keys(PERKS) as PerkId[]).filter(has);
+
+// ---------- Confirm pop-up ----------
+// Anything paid for with run tokens asks first, since tokens take a whole run to earn.
+function askConfirm(title: string, text: string, yes: string, onYes: () => void) {
+  document.querySelector(".confirm")?.remove();
+  const box = document.createElement("div");
+  box.className = "confirm";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.innerHTML = `<div class="cbox"><b>${title}</b><p class="small">${text}</p><div class="cacts"><button class="btn ghost" id="cno">Cancel</button><button class="btn" id="cyes">${yes}</button></div></div>`;
+  const close = () => box.remove();
+  box.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    if (t === box || t.id === "cno") close();
+    else if (t.id === "cyes") {
+      close();
+      onYes();
+    }
+  });
+  document.body.appendChild(box);
+  sfx("tap");
+}
 
 function buyUnlock(id: UnlockId) {
   const cost = id === "spare" ? SPARE.cost : PERKS[id].cost;
@@ -471,16 +499,19 @@ function buyUnlock(id: UnlockId) {
     unlockMsg = `You need ${plural(cost, "run token")} for that.`;
     return render();
   }
+  const name = id === "spare" ? "Spare die" : PERKS[id].n;
+  askConfirm(`Unlock ${name}?`, `This uses ${plural(cost, "run token")}. You have ${plural(tokens, "token")}. It stays unlocked for every run.`, `Unlock · ${plural(cost, "token")}`, () => doUnlock(id, cost));
+}
+
+function doUnlock(id: UnlockId, cost: number) {
+  if (has(id) || tokens < cost) return;
   tokens -= cost;
   unlocks = [...unlocks, id];
   store.set("csd_tokens", tokens);
   store.set("csd_unlocks", unlocks);
   sfx("coin");
   if (id === "spare") unlockMsg = "Spare die unlocked. Look for it in the forge shop.";
-  else {
-    if (perkOpen()) run.perk = id;
-    unlockMsg = `${PERKS[id].n} unlocked${perkOpen() ? " and picked for this run" : ""}.`;
-  }
+  else unlockMsg = `${PERKS[id].n} unlocked. It's on in every run, this one included.`;
   render();
 }
 
@@ -493,7 +524,7 @@ function unlocksHTML() {
   const perks = (Object.keys(PERKS) as PerkId[]).map((id) => unlockTile(id, PERKS[id].n, PERKS[id].t, PERKS[id].cost)).join("");
   const spare = unlockTile("spare", "Spare die", `A 4th die (rolls 1 to 4). Buy it at the forge for ${SPARE.price}c.`, SPARE.cost);
   return `<div class="top"><h1>Unlocks</h1>${wallet()}</div>
-  <p class="small" style="margin:-6px 0 0">Kept for every run. Pick 1 perk per run.</p>
+  <p class="small" style="margin:-6px 0 0">Kept for every run. Every perk you own is on in every run.</p>
   <div class="ugrid"><p class="small sub">Starting perks</p>${perks}<p class="small sub">Dice</p>${spare}</div>
   ${unlockMsg ? `<p class="small msg">${unlockMsg}</p>` : ""}<button class="btn" id="back">Back</button>`;
 }
@@ -503,14 +534,11 @@ const canAffordUnlock = () =>
   (Object.keys(PERKS) as PerkId[]).some((id) => !has(id) && tokens >= PERKS[id].cost) || (!has("spare") && tokens >= SPARE.cost);
 
 function perkPanel() {
-  const owned = (Object.keys(PERKS) as PerkId[]).filter(has);
-  const cur = run.perk && has(run.perk) ? run.perk : null;
-  const chips = owned.length
-    ? `<button class="chip ${cur ? "" : "on"}" data-perk="">None</button>` +
-      owned.map((id) => `<button class="chip ${cur === id ? "on" : ""}" data-perk="${id}">${PERKS[id].n}</button>`).join("")
-    : "";
-  const text = cur ? PERKS[cur].t : owned.length ? "No perk this run." : "Spend run tokens in Unlocks to get perks and the spare die.";
-  return `<div class="panel"><div class="row"><p class="small sub" style="margin:0">Starting perk</p><button class="ubtn" id="unlocks">${canAffordUnlock() ? "Buy unlocks" : "View unlocks"}</button></div>${chips ? `<div class="chips" style="margin-top:8px">${chips}</div>` : ""}<p class="small" style="margin-top:6px">${text}</p></div>`;
+  const owned = ownedPerks();
+  const list = owned.length
+    ? `<ul class="perks">${owned.map((id) => `<li><b>${PERKS[id].n}:</b> ${PERKS[id].t}</li>`).join("")}</ul>`
+    : `<p class="small" style="margin-top:6px">Spend run tokens in Unlocks to get perks and the spare die.</p>`;
+  return `<div class="panel"><div class="row"><p class="small sub" style="margin:0">Perks · always on</p><button class="ubtn" id="unlocks">${canAffordUnlock() ? "Buy unlocks" : "View unlocks"}</button></div>${list}</div>`;
 }
 
 function forgeAct(act: "up" | "drop") {
@@ -759,7 +787,7 @@ function forgeHTML() {
     if (sel?.k === "face") {
       const v = run.dice[sel.i][sel.j];
       bar = up
-        ? `<p class="small">Die ${sel.i + 1}, face ${v}</p><div class="acts"><button class="deckbtn" data-act="up" ${v >= 6 ? "disabled" : ""}>${v >= 6 ? "Already 6" : `Make it ${v + 1} · ${PRICE.face}c`}</button></div>`
+        ? `<p class="small">Die ${sel.i + 1}, face ${v}</p><div class="acts"><button class="deckbtn" data-act="up" ${v >= 6 ? "disabled" : ""}>${v >= 6 ? "Already 6" : `Make it ${v + 1} · ${faceUpPrice(run)}c`}</button></div>`
         : `<p class="small">Die ${sel.i + 1}, face ${v}</p><div class="acts"><button class="deckbtn" data-act="drop">Remove this face · ${faceDropPrice(run)}c</button></div><p class="small">Each face you remove costs 2 more than the last, up to 5.</p>`;
     }
     if (sel?.k === "card") {
@@ -818,7 +846,7 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Before each fight you can swap your skin and leave cards out of your deck. You need at least 8 cards and can leave out only 1. Cards you leave out stay yours. You can own at most 2 copies of any card.</li>
   <li>Fights 3, 4 and 5 can be elite, at most 2 a run. You see the Elite tag before the fight. Elites have about a quarter more HP and each move is 1 stronger, but give 4 extra coins and offer upgraded cards.</li>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
-  <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and you pick 1 perk per run.</li>
+  <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
 </ul><button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
 function fightHTML() {
@@ -937,10 +965,6 @@ function draw() {
     on("#unlocks", () => {
       unlockMsg = "";
       screen = "unlocks";
-      render();
-    });
-    on("[data-perk]", (b) => {
-      run.perk = (b.dataset.perk || null) as PerkId | null;
       render();
     });
     return;

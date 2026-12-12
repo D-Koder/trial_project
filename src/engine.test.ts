@@ -5,7 +5,7 @@ import {
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
-  applyPerk, restAtForge, buySpareDie, startTurn, maxHp,
+  applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -239,32 +239,43 @@ describe("Pebble filler card", () => {
 describe("token unlocks", () => {
   it("each starting perk applies once, when fight 1 starts", () => {
     const tough = createRun(seeded(1));
-    tough.perk = "tough";
-    applyPerk(tough, seeded(1));
-    applyPerk(tough, seeded(1));
+    applyPerks(tough, ["tough"], seeded(1));
+    applyPerks(tough, ["tough"], seeded(1));
     expect([tough.hp, maxHp(tough)]).toEqual([45, 45]);
 
     const pocket = createRun(seeded(1));
-    pocket.perk = "pocket";
-    applyPerk(pocket, seeded(1));
+    applyPerks(pocket, ["pocket"], seeded(1));
     expect(pocket.coins).toBe(4);
 
     const sharp = createRun(seeded(1));
-    sharp.perk = "sharp";
-    applyPerk(sharp, seeded(1));
+    applyPerks(sharp, ["sharp"], seeded(1));
     expect(sharp.deck.filter((c) => c.endsWith("+")).length).toBe(1);
 
     const lucky = createRun(seeded(1));
-    lucky.perk = "lucky";
-    applyPerk(lucky, seeded(1));
+    applyPerks(lucky, ["lucky"], seeded(1));
     expect(lucky.dice[0]).toEqual([6, 2, 3, 4, 5, 6]);
     expect(lucky.dice[1]).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  it("every owned perk is on at once", () => {
+    const run = createRun(seeded(5));
+    const lines = applyPerks(run, ["tough", "pocket", "rest"], seeded(5));
+    expect(lines.length).toBe(2);
+    expect([maxHp(run), run.coins]).toEqual([45, 4]);
+    expect(hasPerk(run, "rest")).toBe(true);
+    expect(hasPerk(run, "quick")).toBe(false);
+  });
+
+  it("an older save with one picked perk still counts it", () => {
+    const run = createRun(seeded(6));
+    run.perk = "rest";
+    run.perkSet = true;
+    expect(hasPerk(run, "rest")).toBe(true);
+  });
+
   it("Quick hands draws 4 on the first turn of a fight only", () => {
     const run = createRun(seeded(2));
-    run.perk = "quick";
-    applyPerk(run, seeded(2));
+    applyPerks(run, ["quick"], seeded(2));
     const f = createFight(run, seeded(2));
     startTurn(run, f, seeded(2));
     expect(f.hand.length).toBe(4);
@@ -277,8 +288,7 @@ describe("token unlocks", () => {
 
   it("Rest stop heals 5 at the forge, never past max HP", () => {
     const run = createRun(seeded(3));
-    run.perk = "rest";
-    applyPerk(run, seeded(3));
+    applyPerks(run, ["rest"], seeded(3));
     run.hp = 30;
     expect(restAtForge(run)).toBe(5);
     run.hp = 38;
@@ -310,5 +320,18 @@ describe("echo", () => {
   it("upgraded Echo rolls twice and keeps the highest", () => {
     const seq = [5, 3];
     expect(echoRolls(2, true, () => seq.shift()!)).toEqual({ rolls: [5, 3], v: 5 });
+  });
+});
+
+describe("face upgrades", () => {
+  it("cost 2, then 3 more each time", () => {
+    const run = createRun(seeded(7));
+    run.coins = 20;
+    expect(faceUpPrice(run)).toBe(2);
+    expect(upgradeFace(run, 0, 0).ok).toBe(true);
+    expect(faceUpPrice(run)).toBe(5);
+    expect(upgradeFace(run, 0, 1).ok).toBe(true);
+    expect(run.coins).toBe(13);
+    expect(faceUpPrice(run)).toBe(8);
   });
 });

@@ -154,3 +154,11 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .ubtn{border:0;border-radius:12px;padding:10px 14px;background:var(--ember);color:#1a0f06;font:14px/1 "Archivo Black",sans-serif;cursor:pointer;box-shadow:0 4px 0 #000a}
 .ubtn:active{transform:translateY(2px);box-shadow:0 2px 0 #000a}
 hr.split{border:0;border-top:1px solid var(--line);margin:12px 0 10px}
+/* Confirm pop-up for token purchases */
+.confirm{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+.cbox{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;max-width:360px;width:100%;display:flex;flex-direction:column;gap:8px}
+.cbox b{font:18px/1.2 "Archivo Black",sans-serif}
+.cacts{display:flex;gap:10px;margin-top:6px}
+.cacts .btn{flex:1;font-size:15px;padding:12px 8px}
+ul.perks{margin:8px 0 0;padding-left:18px;font-size:13px;line-height:1.4}
+ul.perks li{margin:2px 0}

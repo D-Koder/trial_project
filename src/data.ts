@@ -86,7 +86,8 @@ export const SKIN_SPECIAL: Partial<Record<SkinId, { chance: number; price: numbe
 };
 
 export const PRICE = {
-  face: 2, // raise a die face by 1
+  face: 2, // first face upgrade (+1 to a face); each one after costs 3 more
+  faceStep: 3,
   dropFace: 2, // first face removal; each one after costs 2 more, up to 5
   dropFaceStep: 2,
   dropFaceMax: 5,
@@ -100,14 +101,15 @@ export const LIMITS = { minDeck: 8, maxCopies: 2, maxBench: 1, minFaces: 4 };
 
 // ---------- Token unlocks ----------
 // Run tokens (1 per finished run) buy unlocks that last for every future run.
+// Every perk you own is on in every run, so they stack.
 
 export const PERKS = {
-  tough: { n: "Tough", t: "Start with 45 max HP.", cost: 2 },
-  pocket: { n: "Pocket money", t: "Start with 4 coins.", cost: 2 },
-  sharp: { n: "Sharp start", t: "1 starter card begins upgraded.", cost: 3 },
-  quick: { n: "Quick hands", t: "Draw 4 cards on each fight's first turn.", cost: 3 },
-  rest: { n: "Rest stop", t: "Heal 5 HP at each forge.", cost: 3 },
-  lucky: { n: "Lucky face", t: "Die 1 gets a 6 in place of its 1.", cost: 4 },
+  tough: { n: "Tough", t: "Start with 45 max HP.", cost: 3 },
+  pocket: { n: "Pocket money", t: "Start with 4 coins.", cost: 3 },
+  sharp: { n: "Sharp start", t: "1 starter card begins upgraded.", cost: 4 },
+  quick: { n: "Quick hands", t: "Draw 4 cards on each fight's first turn.", cost: 4 },
+  rest: { n: "Rest stop", t: "Heal 5 HP at each forge.", cost: 4 },
+  lucky: { n: "Lucky face", t: "Die 1 gets a 6 in place of its 1.", cost: 5 },
 } satisfies Record<string, { n: string; t: string; cost: number }>;
 
 export type PerkId = keyof typeof PERKS;

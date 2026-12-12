@@ -56,14 +56,20 @@ export interface Run {
   ups: number; // card upgrades bought this run
   drops: number; // cards removed this run
   faceDrops: number; // dice faces removed this run
+  faceUps?: number; // dice faces upgraded this run (missing in older saves: 0)
   tokenGiven: boolean;
   gaveUp?: boolean; // ended with Give up: no run token
   maxHp?: number; // missing in older saves: CONFIG.hp
-  perk?: PerkId | null; // starting perk picked for this run
-  perkSet?: boolean; // true once the perk has been applied (fight 1 started)
+  perk?: PerkId | null; // older saves: the one perk picked for this run
+  perks?: PerkId[]; // every owned perk, locked in when fight 1 starts
+  perkSet?: boolean; // true once the perks have been applied (fight 1 started)
 }
 
 export const maxHp = (run: Run) => run.maxHp ?? CONFIG.hp;
+
+/** Is this perk on for this run? (Older saves kept one perk in run.perk.) */
+export const hasPerk = (run: Run, id: PerkId) =>
+  !!run.perkSet && (run.perks ?? (run.perk ? [run.perk] : [])).includes(id);
 
 export function createRun(rng: Rng): Run {
   return {
@@ -127,6 +133,7 @@ export const canStartFight = (run: Run) => run.deck.length >= LIMITS.minDeck;
 // ---------- Prices ----------
 
 export const cardUpPrice = (run: Run) => PRICE.card + PRICE.cardStep * run.ups;
+export const faceUpPrice = (run: Run) => PRICE.face + PRICE.faceStep * (run.faceUps ?? 0);
 export const cardDropPrice = (run: Run) => PRICE.dropCard + PRICE.dropCardStep * run.drops;
 export const faceDropPrice = (run: Run) => Math.min(PRICE.dropFaceMax, PRICE.dropFace + PRICE.dropFaceStep * run.faceDrops);
 export const skinPrice = (id: SkinId) => SKIN_SPECIAL[id]?.price ?? SHOP.skinPrice;
@@ -181,7 +188,7 @@ export function say(f: Fight, m: string) {
 
 /** Hand size this turn: Quick hands draws one extra on the first turn of a fight. */
 export const handSize = (run: Run, f: Fight) =>
-  run.perk === "quick" && run.perkSet && f.e.turn === 0 ? PERK_VALUE.quickHand : CONFIG.hand;
+  hasPerk(run, "quick") && f.e.turn === 0 ? PERK_VALUE.quickHand : CONFIG.hand;
 
 /** Roll dice, lock one on the boss, and draw back up to a full hand. */
 export function startTurn(run: Run, f: Fight, rng: Rng) {
@@ -398,8 +405,9 @@ export function buyOffer(run: Run, o: Offer): ForgeResult {
 export function upgradeFace(run: Run, die: number, j: number): ForgeResult {
   const fc = run.dice[die];
   if (fc[j] >= 6) return { ok: false, msg: "That face is already 6." };
-  const err = spend(run, PRICE.face);
+  const err = spend(run, faceUpPrice(run));
   if (err) return err;
+  run.faceUps = (run.faceUps ?? 0) + 1;
   fc[j]++;
   return { ok: true, msg: `Die ${die + 1}: face is now ${fc[j]}.` };
 }
@@ -451,39 +459,45 @@ export function claimToken(run: Run): boolean {
 
 // ---------- Token unlocks ----------
 
-/** Apply the starting perk once, when fight 1 starts. Returns a line to show, or "". */
-export function applyPerk(run: Run, rng: Rng): string {
-  if (run.perkSet) return "";
+/**
+ * Lock in every owned perk when fight 1 starts, and apply the ones that act once.
+ * Returns the lines to show (empty when nothing changed).
+ */
+export function applyPerks(run: Run, owned: PerkId[], rng: Rng): string[] {
+  if (run.perkSet) return [];
   run.perkSet = true;
-  switch (run.perk) {
-    case "tough":
-      run.maxHp = maxHp(run) + PERK_VALUE.toughHp;
-      run.hp += PERK_VALUE.toughHp;
-      return `Tough: you start with ${run.maxHp} HP.`;
-    case "pocket":
-      run.coins += PERK_VALUE.pocketCoins;
-      return `Pocket money: you start with ${run.coins} coins.`;
-    case "sharp": {
-      const plain = run.deck.map((id, i) => [id, i] as const).filter(([id]) => !isUp(id));
-      if (!plain.length) return "";
+  run.perks = [...owned];
+  const lines: string[] = [];
+  if (owned.includes("tough")) {
+    run.maxHp = maxHp(run) + PERK_VALUE.toughHp;
+    run.hp += PERK_VALUE.toughHp;
+    lines.push(`Tough: you start with ${run.maxHp} HP.`);
+  }
+  if (owned.includes("pocket")) {
+    run.coins += PERK_VALUE.pocketCoins;
+    lines.push(`Pocket money: you start with ${run.coins} coins.`);
+  }
+  if (owned.includes("sharp")) {
+    const plain = run.deck.map((id, i) => [id, i] as const).filter(([id]) => !isUp(id));
+    if (plain.length) {
       const [id, i] = plain[Math.floor(rng() * plain.length)];
       run.deck[i] = upgraded(id);
-      return `Sharp start: ${cardName(id)} is now ${cardName(upgraded(id))}.`;
+      lines.push(`Sharp start: ${cardName(id)} is now ${cardName(upgraded(id))}.`);
     }
-    case "lucky": {
-      const j = run.dice[0].indexOf(1);
-      if (j < 0) return "";
-      run.dice[0][j] = 6;
-      return "Lucky face: die 1 has a 6 where its 1 was.";
-    }
-    default:
-      return "";
   }
+  if (owned.includes("lucky")) {
+    const j = run.dice[0].indexOf(1);
+    if (j >= 0) {
+      run.dice[0][j] = 6;
+      lines.push("Lucky face: die 1 has a 6 where its 1 was.");
+    }
+  }
+  return lines;
 }
 
 /** Rest stop heals when you reach the forge. Returns the HP healed. */
 export function restAtForge(run: Run): number {
-  if (run.perk !== "rest" || !run.perkSet) return 0;
+  if (!hasPerk(run, "rest")) return 0;
   const healed = Math.max(0, Math.min(PERK_VALUE.restHeal, maxHp(run) - run.hp));
   run.hp += healed;
   return healed;

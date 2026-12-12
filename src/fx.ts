@@ -2,7 +2,7 @@
 
 export type Sound =
   | "roll" | "card" | "hit" | "hurt" | "block" | "coin" | "win" | "lose" | "poison" | "tap"
-  | "flip" | "up" | "down" | "slam" | "guard";
+  | "flip" | "up" | "down" | "slam" | "guard" | "swing";
 
 const MUTE_KEY = "csd_mute";
 let muted = false;
@@ -100,6 +100,10 @@ export function sfx(name: Sound) {
     case "guard":
       tone(a, 600, 900, 0.18, "sine", 0.16);
       tone(a, 900, 1350, 0.2, "sine", 0.08, 0.05);
+      break;
+    case "swing":
+      noise(a, 0.16, 0.18, 0, 1200);
+      tone(a, 180, 520, 0.16, "sawtooth", 0.06);
       break;
     case "tap":
       tone(a, 700, 700, 0.04, "sine", 0.1);

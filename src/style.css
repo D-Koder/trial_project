@@ -125,3 +125,13 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .die.glow{animation:glow .45s ease-out}
 @keyframes glow{0%{box-shadow:0 0 0 0 #7fb7e6cc,inset 0 -6px 0 var(--boneSh)}100%{box-shadow:0 0 0 16px #7fb7e600,inset 0 -6px 0 var(--boneSh)}}
 @media(prefers-reduced-motion:reduce){.die.spin,.die.bumpup,.die.bumpdown,.die.slam,.die.glow{animation:none}}
+.die.lunge{animation:lunge .2s ease-in}
+@keyframes lunge{0%{transform:none}60%{transform:translateY(-28px) scale(1.07)}100%{transform:none}}
+.die.brace{animation:brace .38s ease-out}
+@keyframes brace{0%{transform:scale(.9);box-shadow:0 0 0 0 #7fb7e6ee,inset 0 -6px 0 var(--boneSh)}100%{transform:none;box-shadow:0 0 0 18px #7fb7e600,inset 0 -6px 0 var(--boneSh)}}
+.panel.glow{animation:panelglow .45s ease-out}
+@keyframes panelglow{0%{box-shadow:0 0 0 0 #7fb7e6aa}100%{box-shadow:0 0 0 14px #7fb7e600}}
+.float.guard{color:var(--guard);top:44%;font-size:30px}
+.float.hurt{color:var(--bad);top:68%}
+.float.heal{color:#6fd47a;top:62%;font-size:28px}
+@media(prefers-reduced-motion:reduce){.die.lunge,.die.brace,.panel.glow{animation:none}}

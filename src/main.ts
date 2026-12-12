@@ -57,8 +57,6 @@ let screen: Screen = "prep";
 let rolled = false;
 let busy = false;
 let poisonFx = 0;
-/** Hit effects to show on the next fight render. */
-let hitFx: { enemy: boolean; hurt: boolean } | null = null;
 let offers: DeckCard[] = [];
 let shop: Offer[] = [];
 let showDeck = false;
@@ -240,66 +238,123 @@ function tapDie(k: number) {
   if (screen === "fight") faceFx(m.id, k, d.v - before);
 }
 
-function endTurn() {
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * End turn plays out in steps: a short pause so card animations finish, your attack,
+ * the enemy's move (block or hurt), poison, then the next roll. Buttons stay locked until it ends.
+ */
+async function endTurn() {
   if (busy) return;
   mode = null;
-  const enemyAttacks = enemyMove(f)[0] === "atk";
+  busy = true;
+  render();
+  const fx = f;
+  const gone = () => f !== fx || screen !== "fight";
+
+  // 1. Let any card animation finish, then your attack dice lunge at the enemy.
+  await wait(250);
+  if (gone()) return;
+  const atkDice = Array.from(app.querySelectorAll(".die.atk"));
+  if (atkDice.length) {
+    atkDice.forEach((el) => pulse(el, "lunge"));
+    sfx("swing");
+    await wait(200);
+    if (gone()) return;
+  }
+
+  // 2. Your hit lands.
+  const [kind, amt] = enemyMove(f);
   const hpBefore = run.hp;
+  const swung = attackTotal(f.dice).t > 0;
   const res = resolveTurn(run, f);
-  const hurt = run.hp < hpBefore;
-  float(res.dmg ? `-${res.dmg}` : "Blocked");
-  sfx(res.dmg ? "hit" : "block");
-  if (!res.enemyDead) {
-    hitFx = { enemy: res.dmg > 0, hurt };
-    setTimeout(() => {
-      if (hurt) {
-        sfx("hurt");
-        buzz(90);
-      } else if (enemyAttacks) sfx("block");
-    }, 220);
+  f.log = [res.lines.join(" ")];
+  if (res.dmg) {
+    float(`-${res.dmg}`);
+    sfx("hit");
+  } else if (swung) {
+    float("Blocked");
+    sfx("block");
   }
   if (res.enemyDead) {
+    render();
+    pulse(app.querySelector("#foe"), "jolt");
+    await wait(450);
+    if (gone()) return;
+    busy = false;
     winFight();
     return;
   }
-  f.log = [res.lines.join(" ")];
+  render();
+  if (res.dmg) pulse(app.querySelector("#foe"), "jolt");
+  await wait(380);
+  if (gone()) return;
+
+  // 3. The enemy's move: your guard dice brace, and any damage that gets through hurts.
+  if (kind === "atk") {
+    const taken = hpBefore - run.hp + res.healed;
+    const blocked = amt - taken;
+    if (blocked > 0) {
+      app.querySelectorAll(".die.grd").forEach((el) => pulse(el, "brace"));
+      sfx("block");
+      float(`Blocked ${blocked}`, "guard");
+    }
+    if (taken > 0) {
+      setTimeout(() => hurtFx(taken), blocked > 0 ? 160 : 0);
+    }
+    if (res.healed) setTimeout(() => float(`+${res.healed} HP`, "heal"), 300);
+  } else {
+    pulse(app.querySelector("#foe"), "glow");
+    sfx("guard");
+  }
   if (res.playerDead) {
+    await wait(500);
+    if (gone()) return;
+    busy = false;
     screen = "lose";
-    setTimeout(() => sfx("lose"), 350);
+    sfx("lose");
     render();
     return;
   }
+  await wait(420);
+  if (gone()) return;
+
+  // 4. Toxic poison, paused so the hit is easy to see.
   if (res.poisonDue > 0) {
-    // Pause so the poison hit is easy to see.
-    const fx = f;
-    busy = true;
+    const p = applyPoison(f);
+    sfx("poison");
+    res.lines.push(`Toxic poison deals ${p}.`);
+    f.log = [res.lines.join(" ")];
+    poisonFx = p;
     render();
-    setTimeout(() => {
-      if (f !== fx) return;
-      const p = applyPoison(f);
-      sfx("poison");
-      res.lines.push(`Toxic poison deals ${p}.`);
-      f.log = [res.lines.join(" ")];
-      poisonFx = p;
-      render();
-      setTimeout(() => {
-        if (f !== fx) return;
-        poisonFx = 0;
-        busy = false;
-        if (f.e.hpNow <= 0) {
-          winFight();
-          return;
-        }
-        nextTurn(run, f, rng);
-        rolled = true;
-        render();
-      }, 1400);
-    }, 700);
-    return;
+    await wait(1400);
+    if (gone()) return;
+    poisonFx = 0;
+    if (f.e.hpNow <= 0) {
+      busy = false;
+      winFight();
+      return;
+    }
   }
+
+  // 5. Next turn.
+  busy = false;
   nextTurn(run, f, rng);
   rolled = true;
   render();
+}
+
+/** Damage that got through: red number, screen shake, red edges and a buzz. */
+function hurtFx(taken: number) {
+  float(`-${taken}`, "hurt");
+  sfx("hurt");
+  buzz(90);
+  pulse(app.querySelector("#me"), "jolt");
+  pulse(app, "hurtshake");
+  const flash = document.createElement("div");
+  flash.className = "hurtflash";
+  document.body.appendChild(flash);
+  setTimeout(() => flash.remove(), 450);
 }
 
 // ---------- Forge taps ----------
@@ -342,9 +397,9 @@ function forgeAct(act: "up" | "drop") {
 
 // ---------- Drawing ----------
 
-function float(txt: string) {
+function float(txt: string, cls = "") {
   const el = document.createElement("div");
-  el.className = "float";
+  el.className = `float ${cls}`;
   el.textContent = txt;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 900);
@@ -647,19 +702,6 @@ function render() {
     mode = null;
     render();
   });
-  if (hitFx) {
-    const fx = hitFx;
-    hitFx = null;
-    if (fx.enemy) pulse(app.querySelector("#foe"), "jolt");
-    if (fx.hurt) {
-      pulse(app.querySelector("#me"), "jolt");
-      pulse(app, "hurtshake");
-      const flash = document.createElement("div");
-      flash.className = "hurtflash";
-      document.body.appendChild(flash);
-      setTimeout(() => flash.remove(), 450);
-    }
-  }
   if (rolled) {
     rolled = false;
     setTimeout(() => sfx("roll"), 120);

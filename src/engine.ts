@@ -1,6 +1,6 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
-  CARDS, CONFIG, COINS, ELITE, ENEMIES, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
+  BENCH_SLOT, CARDS, CONFIG, COINS, ELITE, ENEMIES, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
   SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, STARTER,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
@@ -106,13 +106,16 @@ export function eliteOf(e: Enemy): Enemy {
 export const enemyFor = (run: Run): Enemy => (isElite(run) ? eliteOf(ENEMIES[run.fight]) : ENEMIES[run.fight]);
 export const coinsFor = (run: Run) => COINS[run.fight] + (isElite(run) ? ELITE.coins : 0);
 
+/** Token price of the next extra left-out slot, given how many you own. */
+export const benchSlotCost = (owned: number) => BENCH_SLOT.cost + BENCH_SLOT.step * owned;
+
 export const ownedCards = (run: Run) => [...run.deck, ...run.bench];
 export const copiesOf = (run: Run, id: DeckCard) => ownedCards(run).filter((x) => base(x) === base(id)).length;
 export const canAdd = (run: Run, id: DeckCard) => copiesOf(run, id) < LIMITS.maxCopies;
 
 /** Leave a card out of the next fight. Returns an error message, or null when done. */
-export function benchCard(run: Run, id: DeckCard): string | null {
-  if (run.bench.length >= LIMITS.maxBench) return `You can leave out only ${LIMITS.maxBench} card. Bring it back first.`;
+export function benchCard(run: Run, id: DeckCard, max: number = LIMITS.maxBench): string | null {
+  if (run.bench.length >= max) return `You can leave out only ${max} card${max === 1 ? "" : "s"}. Bring one back first.`;
   if (run.deck.length <= LIMITS.minDeck) return `You need at least ${LIMITS.minDeck} cards to fight.`;
   const i = run.deck.indexOf(id);
   if (i < 0) return null;

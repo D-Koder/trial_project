@@ -120,3 +120,6 @@ export const PERK_VALUE = { toughHp: 5, pocketCoins: 4, quickHand: 4, restHeal: 
 export const SPARE = { cost: 6, price: 10, faces: [1, 2, 3, 4], maxDice: 4 };
 
 export type UnlockId = PerkId | "spare";
+
+/** Extra left-out slots: each lets you leave 1 more card out before a fight. 3 tokens, then 1 more each. */
+export const BENCH_SLOT = { cost: 3, step: 1, max: 3 };

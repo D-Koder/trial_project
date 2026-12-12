@@ -1,11 +1,11 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE,
+  BENCH_SLOT, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
-  attackTotal, base, benchCard, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
+  attackTotal, base, benchCard, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
@@ -39,6 +39,8 @@ const store = {
 let tokens = Number(store.get("csd_tokens", 0)) || 0;
 let unlocks: UnlockId[] = store.get<UnlockId[]>("csd_unlocks", []);
 const has = (u: UnlockId) => unlocks.includes(u);
+let benchSlots = Math.min(BENCH_SLOT.max, Number(store.get("csd_bench", 0)) || 0); // extra left-out slots bought
+const benchMax = () => LIMITS.maxBench + benchSlots;
 
 // ---------- Screen state ----------
 
@@ -503,6 +505,30 @@ function buyUnlock(id: UnlockId) {
   askConfirm(`Unlock ${name}?`, `This uses ${plural(cost, "run token")}. You have ${plural(tokens, "token")}. It stays unlocked for every run.`, `Unlock · ${plural(cost, "token")}`, () => doUnlock(id, cost));
 }
 
+function buyBenchSlot() {
+  if (benchSlots >= BENCH_SLOT.max) return;
+  const cost = benchSlotCost(benchSlots);
+  if (tokens < cost) {
+    unlockMsg = `You need ${plural(cost, "run token")} for that.`;
+    return render();
+  }
+  askConfirm(
+    "Unlock an extra left-out slot?",
+    `This uses ${plural(cost, "run token")}. You have ${plural(tokens, "token")}. You'll be able to leave ${benchMax() + 1} cards out, in every run.`,
+    `Unlock · ${plural(cost, "token")}`,
+    () => {
+      if (benchSlots >= BENCH_SLOT.max || tokens < cost) return;
+      tokens -= cost;
+      benchSlots++;
+      store.set("csd_tokens", tokens);
+      store.set("csd_bench", benchSlots);
+      sfx("coin");
+      unlockMsg = `Extra left-out slot unlocked. You can leave out ${benchMax()} cards now.`;
+      render();
+    },
+  );
+}
+
 function doUnlock(id: UnlockId, cost: number) {
   if (has(id) || tokens < cost) return;
   tokens -= cost;
@@ -523,15 +549,19 @@ function unlockTile(id: UnlockId, name: string, text: string, cost: number) {
 function unlocksHTML() {
   const perks = (Object.keys(PERKS) as PerkId[]).map((id) => unlockTile(id, PERKS[id].n, PERKS[id].t, PERKS[id].cost)).join("");
   const spare = unlockTile("spare", "Spare die", `A 4th die (rolls 1 to 4). Buy it at the forge for ${SPARE.price}c.`, SPARE.cost);
+  const full = benchSlots >= BENCH_SLOT.max;
+  const cost = benchSlotCost(benchSlots);
+  const slot = `<div class="utile ${full ? "own" : ""}"><b>Extra left-out slot</b><span class="small">Leave 1 more card out before a fight. You have ${benchSlots} of ${BENCH_SLOT.max}.</span><button class="deckbtn" id="bslot" ${full || tokens < cost ? "disabled" : ""}>${full ? "All bought" : plural(cost, "token")}</button></div>`;
   return `<div class="top"><h1>Unlocks</h1>${wallet()}</div>
   <p class="small" style="margin:-6px 0 0">Kept for every run. Every perk you own is on in every run.</p>
-  <div class="ugrid"><p class="small sub">Starting perks</p>${perks}<p class="small sub">Dice</p>${spare}</div>
+  <div class="ugrid"><p class="small sub">Starting perks</p>${perks}<p class="small sub">Dice and deck</p>${spare}${slot}</div>
   ${unlockMsg ? `<p class="small msg">${unlockMsg}</p>` : ""}<button class="btn" id="back">Back</button>`;
 }
 
 /** True when there's an unlock you don't own yet and have enough tokens for. */
 const canAffordUnlock = () =>
-  (Object.keys(PERKS) as PerkId[]).some((id) => !has(id) && tokens >= PERKS[id].cost) || (!has("spare") && tokens >= SPARE.cost);
+  (Object.keys(PERKS) as PerkId[]).some((id) => !has(id) && tokens >= PERKS[id].cost) || (!has("spare") && tokens >= SPARE.cost) ||
+  (benchSlots < BENCH_SLOT.max && tokens >= benchSlotCost(benchSlots));
 
 function perkPanel() {
   const owned = ownedPerks();
@@ -751,7 +781,7 @@ function prepHTML() {
   ${perkOpen() ? perkPanel() : ""}
   <div class="panel"><p class="small sub">Skin · ${SKINS[run.skin].b}</p><div class="chips">${skinChips()}</div>
   <hr class="split"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
-  <p class="small sub">Left out: ${run.bench.length} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
+  <p class="small sub">Left out: ${run.bench.length} of ${benchMax()} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
   ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button>${quitBtn()}`;
 }
 
@@ -953,7 +983,7 @@ function draw() {
     app.innerHTML = prepHTML();
     on("[data-wear]", (b) => wear(b.dataset.wear as SkinId));
     on("[data-out]", (b) => {
-      prepMsg = benchCard(run, b.dataset.out as DeckCard) ?? "";
+      prepMsg = benchCard(run, b.dataset.out as DeckCard, benchMax()) ?? "";
       render();
     });
     on("[data-in]", (b) => {
@@ -972,6 +1002,7 @@ function draw() {
   if (screen === "unlocks") {
     app.innerHTML = unlocksHTML();
     on("[data-unlock]", (b) => buyUnlock(b.dataset.unlock as UnlockId));
+    on("#bslot", () => buyBenchSlot());
     on("#back", () => {
       screen = "prep";
       render();

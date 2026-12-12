@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ENEMIES, LIMITS, STARTER, type DeckCard } from "./data.ts";
 import {
-  echoRolls,
+  echoRolls, benchSlotCost,
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
@@ -333,5 +333,19 @@ describe("face upgrades", () => {
     expect(upgradeFace(run, 0, 1).ok).toBe(true);
     expect(run.coins).toBe(13);
     expect(faceUpPrice(run)).toBe(8);
+  });
+});
+
+describe("extra left-out slots", () => {
+  it("cost 3, then 1 more each", () => {
+    expect([0, 1, 2].map(benchSlotCost)).toEqual([3, 4, 5]);
+  });
+  it("let you leave more cards out", () => {
+    const run = createRun(seeded(8));
+    run.deck.push("flip", "hammer", "shield");
+    expect(benchCard(run, "flip")).toBeNull();
+    expect(benchCard(run, "hammer")).toMatch(/only 1 card/);
+    expect(benchCard(run, "hammer", 3)).toBeNull();
+    expect(run.bench.length).toBe(2);
   });
 });

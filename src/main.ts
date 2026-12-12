@@ -170,7 +170,15 @@ function tapCard(i: number) {
 function tapDie(k: number) {
   const d = f.dice[k];
   if (!mode) {
-    d.slot = d.slot === "atk" ? "grd" : "atk";
+    if (d.slot === "grd") {
+      // Guard is a commitment: it stays on defence until End turn.
+      say(f, `Die ${k + 1} is locked on Guard until End turn.`);
+      buzz(20);
+      render();
+      return;
+    }
+    d.slot = "grd";
+    sfx("tap");
     render();
     return;
   }
@@ -529,7 +537,7 @@ function faceFx(card: CardId, k: number, change = 0, from?: number) {
 function hint() {
   if (!mode)
     return f.plays > 0 || f.hand.some(isFree)
-      ? "Tap a die to switch Attack / Guard. Tap a card to use it."
+      ? "Tap a die to lock it on Guard until End turn. Tap a card to use it."
       : "No card plays left. Set your dice and end the turn.";
   if (mode.id === "copy") return mode.step === 0 ? "Copy: tap the die to change." : "Copy: now tap the die to copy from.";
   if (mode.id === "reroll") return mode.used ? "Reroll: tap one more die, or press Done." : "Reroll: tap a die to reroll.";
@@ -659,7 +667,7 @@ function endHTML() {
 const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Each turn you roll 3 dice and draw 3 cards. You can play 2 cards.</li>
   <li>Cards change dice faces. Tap a card, then tap a die.</li>
-  <li>Tap a die to set it to Attack or Guard. Attack dice add up to your damage. Guard dice block the enemy's hit.</li>
+  <li>Dice start on Attack. Tap a die to put it on Guard. Once on Guard it stays there until End turn, so choose with care. Attack dice add up to your damage. Guard dice block the enemy's hit.</li>
   <li>Two or more Attack dice with the same face get +2 damage each.</li>
   <li>The enemy shows its next move. Win 6 fights to win the run. Your HP carries over.</li>
   <li>The last enemy locks one die each turn, so cards can't change it. You can still copy a locked die onto another one.</li>

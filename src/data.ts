@@ -84,10 +84,10 @@ export const SKIN_SPECIAL: Partial<Record<SkinId, { chance: number; price: numbe
 
 export const PRICE = {
   face: 2, // raise a die face by 1
-  dropFace: 3, // first face removal; each one after costs 2 more, up to 5
+  dropFace: 2, // first face removal; each one after costs 2 more, up to 5
   dropFaceStep: 2,
   dropFaceMax: 5,
-  card: 3, // first card upgrade; each one after costs 3 more
+  card: 2, // first card upgrade; each one after costs 3 more
   cardStep: 3,
   dropCard: 3, // first card removal; each one after costs 3 more
   dropCardStep: 3,

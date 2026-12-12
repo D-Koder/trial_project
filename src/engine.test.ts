@@ -118,7 +118,7 @@ describe("deck limits", () => {
 });
 
 describe("forge prices", () => {
-  it("card upgrades and removals cost 3 more each time", () => {
+  it("card upgrades start at 2 and removals at 3, then cost 3 more each time", () => {
     const run = createRun(seeded(1));
     run.coins = 100;
     run.deck.push("hone", "echo", "echo");
@@ -127,7 +127,7 @@ describe("forge prices", () => {
     ups.push(cardUpPrice(run));
     upgradeCard(run, "copy");
     ups.push(cardUpPrice(run));
-    expect(ups).toEqual([3, 6, 9]);
+    expect(ups).toEqual([2, 5, 8]);
 
     const drops = [cardDropPrice(run)];
     removeCard(run, "echo");
@@ -135,10 +135,10 @@ describe("forge prices", () => {
     removeCard(run, "echo");
     drops.push(cardDropPrice(run));
     expect(drops).toEqual([3, 6, 9]);
-    expect(run.coins).toBe(100 - 3 - 6 - 3 - 6);
+    expect(run.coins).toBe(100 - 2 - 5 - 3 - 6);
   });
 
-  it("face removal costs 3, then 5, never more, and keeps 4 faces", () => {
+  it("face removal costs 2, then 4, never more than 5, and keeps 4 faces", () => {
     const run = createRun(seeded(1));
     run.coins = 100;
     const prices = [faceDropPrice(run)];
@@ -146,7 +146,7 @@ describe("forge prices", () => {
     prices.push(faceDropPrice(run));
     removeFace(run, 1, 0);
     prices.push(faceDropPrice(run));
-    expect(prices).toEqual([3, 5, 5]);
+    expect(prices).toEqual([2, 4, 5]);
     removeFace(run, 0, 0);
     expect(removeFace(run, 0, 0).ok).toBe(false);
     expect(run.dice[0].length).toBe(LIMITS.minFaces);

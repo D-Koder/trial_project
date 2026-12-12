@@ -1,6 +1,6 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
-import { CONFIG, ENEMIES, LIMITS, PRICE, SKIN_SPECIAL, SKINS, type CardId, type DeckCard, type Enemy, type SkinId } from "./data.ts";
+import { CONFIG, ELITE, ENEMIES, LIMITS, PRICE, SKIN_SPECIAL, SKINS, type CardId, type DeckCard, type Enemy, type SkinId } from "./data.ts";
 import {
   attackTotal, base, benchCard, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
@@ -67,6 +67,9 @@ let forgeTab: "shop" | "upgrade" | "remove" = "shop";
 const eliteTag = '<span class="rare elite">Elite</span>';
 const nameCls = (e: Enemy) => (e.boss ? "boss" : isElite(run) ? "elite" : "");
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+/** Coins and run tokens, shown on every screen. */
+const wallet = () =>
+  `<span class="wallet"><span class="pill coin">${run.coins} coins</span><span class="pill tok">${plural(tokens, "token")}</span></span>`;
 
 function applySkin() {
   const k = SKINS[run?.skin ?? "bone"];
@@ -372,7 +375,7 @@ const skinChips = () =>
 function prepHTML() {
   const e = ENEMIES[run.fight];
   const short = run.deck.length < LIMITS.minDeck;
-  return `<div class="top"><h1>Get ready</h1><span class="small">Fight ${run.fight + 1} of ${ENEMIES.length}</span></div>
+  return `<div class="top"><h1>Get ready</h1>${wallet()}</div><p class="small" style="margin:-6px 0 0">Fight ${run.fight + 1} of ${ENEMIES.length}</p>
   <div class="panel"><p class="name ${nameCls(e)}">Next: ${e.name}${isElite(run) ? " " + eliteTag : ""}</p>${isElite(run) ? '<p class="small">Elite fight: tougher than usual, but it pays more coins and offers upgraded cards.</p>' : ""}</div>
   <div class="panel"><p class="small sub">Skin</p><div class="chips">${skinChips()}</div><p class="small" style="margin-top:6px">${SKINS[run.skin].b}</p></div>
   <div class="panel"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
@@ -421,7 +424,7 @@ function forgeHTML() {
         : `<p class="small"><b>${cardName(id)}:</b> ${cardText(id)}</p><div class="acts"><button class="deckbtn" data-act="drop">Remove 1 · ${cardDropPrice(run)}c</button></div><p class="small">Each card you remove this run costs 3 more than the last.</p>`;
     }
   }
-  return `<div class="top"><h1>The forge</h1><span class="coins">${run.coins} coins</span></div>
+  return `<div class="top"><h1>The forge</h1>${wallet()}</div>
   <div class="tabs">${tab("shop", "Shop")}${tab("upgrade", "Upgrade")}${tab("remove", "Remove")}</div>
   <div class="panel">${body}</div>
   <div class="panel fbar">${forgeMsg ? `<p class="small msg">${forgeMsg}</p>` : ""}${bar}</div>
@@ -430,9 +433,16 @@ function forgeHTML() {
 
 function rewardHTML() {
   const elite = isElite(run);
-  const next = forgeNext(run) ? " The forge comes next." : forgeLater(run) ? " Save coins for the next forge." : "";
-  return `<h1>Fight ${run.fight + 1} won</h1><p class="small">You earned ${coinsFor(run)} coins${elite ? " for an elite" : ""} (${run.coins} total). Pick one ${elite ? "upgraded " : ""}card. You get 1 copy of it in your deck. You keep ${run.hp} HP.${next}</p><div class="picks">${offers
-    .map((id, i) => `<button class="card" data-pick="${i}" data-hold="${id}"><b>${cardName(id)}${isUp(id) ? ' <span class="rare">Rare</span>' : ""}</b><span>${cardText(id)}</span></button>`)
+  const earned = coinsFor(run);
+  const next = forgeNext(run) ? "The forge comes next." : forgeLater(run) ? "Save coins for the next forge." : "";
+  return `<div class="top"><h1>Fight ${run.fight + 1} won</h1>${wallet()}</div>
+  <div class="stats">
+    <div class="stat coin"><span class="sub2">Earned</span><b>+${earned}</b><span class="sub2">${elite ? `${earned - ELITE.coins} + ${ELITE.coins} elite` : "coins"}</span></div>
+    <div class="stat coin"><span class="sub2">Total</span><b>${run.coins}</b><span class="sub2">coins</span></div>
+    <div class="stat hp"><span class="sub2">HP kept</span><b>${run.hp}</b><span class="sub2">of ${CONFIG.hp}</span></div>
+  </div>
+  <p class="small">Pick one ${elite ? "upgraded " : ""}card. You get 1 copy of it in your deck. ${next}</p><div class="picks">${offers
+    .map((id, i) => `<button class="card" data-pick="${i}" data-hold="${id}"><b>${cardName(id)}${isUp(id) ? '<span class="rare">Rare</span>' : ""}</b><span>${cardText(id)}</span></button>`)
     .join("")}<button class="btn ghost" data-pick="-1">Skip</button></div>`;
 }
 
@@ -443,7 +453,7 @@ function endHTML() {
   }
   const won = screen === "win";
   const line = won ? `You beat all ${ENEMIES.length} fights with ${run.hp} HP left.` : `You fell in fight ${run.fight + 1} of ${ENEMIES.length}.`;
-  return `<h1>Cardsmith Dice</h1><div class="panel"><p class="name">${won ? "Run won" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">You earned 1 run token. You have ${tokens}. Spend one at the forge to reset the shop.</p></div><button class="btn" id="again">Start a new run</button>`;
+  return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">You earned 1 run token. You have ${tokens}. Spend one at the forge to reset the shop.</p></div><button class="btn" id="again">Start a new run</button>`;
 }
 
 const RULES = `<details class="rules"><summary>How to play</summary><ul>
@@ -455,7 +465,7 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>The last enemy locks one die each turn, so cards can't change it. You can still copy a locked die onto another one.</li>
   <li>Before each fight you can swap your skin and leave cards out of your deck. You need at least 8 cards and can leave out only 1. Cards you leave out stay yours. You can own at most 2 copies of any card.</li>
   <li>Fights 3, 4 and 5 can be elite, at most 2 a run. You see the Elite tag before the fight. Elites have about a quarter more HP and each move is 1 stronger, but give 4 extra coins and offer upgraded cards.</li>
-  <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. Removing a die face costs 3, then 5.</li>
+  <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
   <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop.</li>
 </ul><button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
@@ -468,7 +478,8 @@ function fightHTML() {
     ? [8, 22, 37, 51, 66, 80, 92].map((x, i) => `<i class="bub" style="left:${x}%;width:${8 + (i % 3) * 5}px;height:${8 + (i % 3) * 5}px;animation-delay:${i * 0.17}s"></i>`).join("")
     : "";
   return `
-  <div class="top"><h1>Cardsmith Dice</h1><span class="small">Fight ${run.fight + 1} of ${ENEMIES.length} · ${run.coins}c · <button class="deckbtn" id="deck">Deck (${run.deck.length})</button></span></div>
+  <div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div>
+  <div class="row small" style="margin-top:-6px"><span>Fight ${run.fight + 1} of ${ENEMIES.length}</span><button class="deckbtn" id="deck">Deck (${run.deck.length})</button></div>
   ${showDeck ? deckHTML() : ""}
   <div class="panel${poisonFx ? " toxic" : ""}">
     <div class="row"><span class="name ${nameCls(e)}">${e.name}${isElite(run) ? " " + eliteTag : ""}</span><span class="intent ${kind}">Next: ${kind === "atk" ? "Attack" : "Guard"} ${amt}</span></div>

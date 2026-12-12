@@ -421,7 +421,7 @@ function resetShop() {
 
 // ---------- Give up ----------
 
-/** The Give up button needs a second tap within 3 seconds, so it isn't pressed by mistake. */
+/** The Give up button needs a second tap within 4 seconds, so it isn't pressed by mistake. */
 const quitBtn = () =>
   `<button class="deckbtn quit ${quitArmed ? "armed" : ""}" id="quit">${quitArmed ? "Tap again to give up" : "Give up run"}</button>`;
 
@@ -435,7 +435,7 @@ function giveUp() {
       quitArmed = false;
       const b = app.querySelector<HTMLElement>("#quit");
       if (b) { b.textContent = "Give up run"; b.classList.remove("armed"); } // no redraw: keeps animations
-    }, 3000);
+    }, 4000);
     return;
   }
   quitArmed = false;

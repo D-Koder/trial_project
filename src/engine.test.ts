@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import { ENEMIES, LIMITS, STARTER, type DeckCard } from "./data.ts";
+import {
+  attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
+  coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
+  removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, type Die, type Fight, type Run,
+} from "./engine.ts";
+
+const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
+
+function fightWith(run: Run, dice: Die[], fightIndex = 0): Fight {
+  run.fight = fightIndex;
+  const f = createFight(run, seeded(1));
+  f.dice = dice;
+  return f;
+}
+
+describe("elites", () => {
+  it("only fights 3 to 5 can be elite, at most 2 a run", () => {
+    for (let s = 0; s < 2000; s++) {
+      const run = createRun(seeded(s));
+      expect(run.elites.length).toBeLessThanOrEqual(2);
+      run.elites.forEach((i) => expect([2, 3, 4]).toContain(i));
+    }
+  });
+
+  it("an elite has more HP, hits 1 harder and pays 4 more coins", () => {
+    const run = createRun(seeded(1));
+    run.elites = [2];
+    run.fight = 2;
+    expect(isElite(run)).toBe(true);
+    expect(enemyFor(run).hp).toBe(38); // Anvil Golem 30 x 1.25
+    expect(enemyFor(run).moves[0][1]).toBe(ENEMIES[2].moves[0][1] + 1);
+    expect(coinsFor(run)).toBe(10);
+  });
+
+  it("elite card picks are upgraded", () => {
+    const run = createRun(seeded(3));
+    run.elites = [3];
+    run.fight = 3;
+    rewardOffers(run, seeded(9)).forEach((id) => expect(id.endsWith("+")).toBe(true));
+  });
+});
+
+describe("dice totals", () => {
+  it("adds +2 per die in a matching group", () => {
+    expect(attackTotal([die(4), die(4), die(1)])).toEqual({ t: 13, bonus: 4 });
+    expect(attackTotal([die(5), die(5), die(5)])).toEqual({ t: 21, bonus: 6 });
+  });
+
+  it("Shield doubles a guard die and Frost adds 1 per guard die", () => {
+    const dice = [die(3, "grd", { dbl: true }), die(2, "grd"), die(6)];
+    expect(guardTotal(dice, "bone")).toBe(8);
+    expect(guardTotal(dice, "frost")).toBe(10);
+  });
+});
+
+describe("cards", () => {
+  it("Copy can use a locked die as its source but not as its target", () => {
+    const locked = die(6, "atk", { lock: true });
+    expect(canTargetDie("copy", 0, locked)).toBe(false);
+    expect(canTargetDie("copy", 1, locked)).toBe(true);
+    expect(canTargetDie("hammer", 0, locked)).toBe(false);
+  });
+
+  it("Hammer costs 2 HP, Hammer+ costs none", () => {
+    expect(cardEffect("hammer", false, 2, () => 1)).toEqual({ v: 6, hpCost: 2 });
+    expect(cardEffect("hammer", true, 2, () => 1)).toEqual({ v: 6, hpCost: 0 });
+    expect(cardEffect("nudgeUp", false, 6, () => 1).v).toBe(6);
+    expect(cardEffect("flip", false, 2, () => 1).v).toBe(5);
+  });
+});
+
+describe("skins in a turn", () => {
+  it("Overshield heals 2 only on a perfect block", () => {
+    const run = createRun(seeded(1));
+    run.skin = "healing";
+    run.hp = 30;
+    const f = fightWith(run, [die(5, "grd"), die(3, "grd"), die(1)]); // Rust Imp hits 5
+    expect(resolveTurn(run, f).healed).toBe(2);
+    expect(run.hp).toBe(32);
+
+    const g = fightWith(run, [die(1, "grd"), die(1), die(1)]);
+    expect(resolveTurn(run, g).healed).toBe(0);
+  });
+
+  it("Toxic adds 2 poison per die showing 1 or 2, and poison ignores block", () => {
+    const run = createRun(seeded(1));
+    run.skin = "toxic";
+    const f = fightWith(run, [die(1), die(2), die(6, "grd")]);
+    const res = resolveTurn(run, f);
+    expect(res.poisonDue).toBe(4);
+    f.e.block = 50;
+    const hp = f.e.hpNow;
+    expect(applyPoison(f)).toBe(4);
+    expect(f.e.hpNow).toBe(hp - 4);
+    expect(f.e.poison).toBe(0);
+  });
+});
+
+describe("deck limits", () => {
+  it("you can own at most 2 copies of a card", () => {
+    const run = createRun(seeded(1));
+    expect(canAdd(run, "flip")).toBe(false); // starter has 2
+    expect(canAdd(run, "flip+" as DeckCard)).toBe(false);
+    expect(canAdd(run, "hone")).toBe(true);
+    for (let s = 0; s < 500; s++) expect(rewardOffers(run, seeded(s))).not.toContain("flip");
+  });
+
+  it("you can leave out only 1 card and need at least 8 to fight", () => {
+    const run = createRun(seeded(1));
+    expect(benchCard(run, "copy")).toMatch(/at least 8/);
+    run.deck.push("hone");
+    expect(benchCard(run, "copy")).toBeNull();
+    run.deck.push("echo");
+    expect(benchCard(run, "hammer")).toMatch(/only 1/);
+  });
+});
+
+describe("forge prices", () => {
+  it("card upgrades and removals cost 3 more each time", () => {
+    const run = createRun(seeded(1));
+    run.coins = 100;
+    run.deck.push("hone", "echo", "echo");
+    const ups = [cardUpPrice(run)];
+    upgradeCard(run, "hone");
+    ups.push(cardUpPrice(run));
+    upgradeCard(run, "copy");
+    ups.push(cardUpPrice(run));
+    expect(ups).toEqual([3, 6, 9]);
+
+    const drops = [cardDropPrice(run)];
+    removeCard(run, "echo");
+    drops.push(cardDropPrice(run));
+    removeCard(run, "echo");
+    drops.push(cardDropPrice(run));
+    expect(drops).toEqual([3, 6, 9]);
+    expect(run.coins).toBe(100 - 3 - 6 - 3 - 6);
+  });
+
+  it("face removal costs 3, then 5, never more, and keeps 4 faces", () => {
+    const run = createRun(seeded(1));
+    run.coins = 100;
+    const prices = [faceDropPrice(run)];
+    removeFace(run, 0, 0);
+    prices.push(faceDropPrice(run));
+    removeFace(run, 1, 0);
+    prices.push(faceDropPrice(run));
+    expect(prices).toEqual([3, 5, 5]);
+    removeFace(run, 0, 0);
+    expect(removeFace(run, 0, 0).ok).toBe(false);
+    expect(run.dice[0].length).toBe(LIMITS.minFaces);
+  });
+
+  it("skins cost 5, Overshield costs 7, cards cost 4", () => {
+    expect(offerPrice({ k: "skin", id: "toxic", sold: false })).toBe(5);
+    expect(offerPrice({ k: "skin", id: "healing", sold: false })).toBe(7);
+    expect(offerPrice({ k: "card", id: "hone", sold: false })).toBe(4);
+  });
+
+  it("buying a skin puts it on for this run only", () => {
+    const run = createRun(seeded(1));
+    run.coins = 10;
+    expect(buyOffer(run, { k: "skin", id: "frost", sold: false }).ok).toBe(true);
+    expect(run.skin).toBe("frost");
+    expect(createRun(seeded(2)).skins).toEqual(["bone"]);
+  });
+
+  it("the shop never offers a skin you own or a card at its copy limit", () => {
+    const run = createRun(seeded(1));
+    for (let s = 0; s < 500; s++) {
+      const shop = makeShop(run, seeded(s));
+      expect(shop.length).toBe(5);
+      shop.forEach((o) => {
+        if (o.k === "skin") expect(o.id).not.toBe("bone");
+        else expect(canAdd(run, o.id)).toBe(true);
+      });
+    }
+  });
+});
+
+it("a run gives exactly 1 token", () => {
+  const run = createRun(seeded(1));
+  expect(claimToken(run)).toBe(true);
+  expect(claimToken(run)).toBe(false);
+  expect(run.deck).toEqual(STARTER);
+});

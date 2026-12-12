@@ -1,0 +1,96 @@
+// All game numbers live here, so tuning never touches the rules code.
+
+export const CONFIG = { hp: 40, dice: 3, hand: 3, plays: 2, pair: 2 } as const;
+
+export interface CardDef {
+  n: string; // name
+  t: string; // text
+  u: string; // upgraded text
+  free?: boolean; // the + version uses no play
+}
+
+export const CARDS = {
+  nudgeUp: { n: "Nudge Up", t: "+1 to a die", u: "+2 to a die" },
+  nudgeDown: { n: "Nudge Down", t: "-1 to a die", u: "-2 to a die" },
+  flip: { n: "Flip", t: "Turn a die to its opposite face", u: "Turn a die to its opposite face. Free: uses no play", free: true },
+  reroll: { n: "Reroll", t: "Reroll up to 2 dice, one tap each", u: "Reroll up to 2 dice. Free: uses no play", free: true },
+  copy: { n: "Copy", t: "Tap a die, then the die to copy", u: "Copy one die onto another. Free: uses no play", free: true },
+  hammer: { n: "Hammer", t: "Set a die to 6. You lose 2 HP", u: "Set a die to 6. No HP cost" },
+  shield: { n: "Shield", t: "Set a die to Guard. It blocks double this turn", u: "Set a die to Guard, blocks double. Free: uses no play", free: true },
+  hone: { n: "Hone", t: "+2 to a die", u: "+3 to a die" },
+  echo: { n: "Echo", t: "Reroll a die, keep the higher", u: "Roll a die twice more, keep the highest" },
+} satisfies Record<string, CardDef>;
+
+export type CardId = keyof typeof CARDS;
+/** A card in a deck: a base id, or a base id with "+" when upgraded. */
+export type DeckCard = CardId | `${CardId}+`;
+
+export const STARTER: DeckCard[] = ["nudgeUp", "nudgeDown", "flip", "flip", "reroll", "copy", "hammer", "shield"];
+export const REWARDS: CardId[] = ["nudgeUp", "nudgeDown", "flip", "reroll", "copy", "hammer", "shield", "hone", "echo"];
+
+export type MoveKind = "atk" | "grd";
+export type Move = readonly [MoveKind, number];
+
+export interface Enemy {
+  name: string;
+  hp: number;
+  moves: Move[];
+  lock?: boolean; // locks one die each turn
+  boss?: boolean;
+}
+
+export const ENEMIES: Enemy[] = [
+  { name: "Rust Imp", hp: 18, moves: [["atk", 5], ["atk", 8]] },
+  { name: "Ash Moth", hp: 22, moves: [["atk", 6], ["grd", 5], ["atk", 7]] },
+  { name: "Anvil Golem", hp: 30, moves: [["atk", 10], ["grd", 8]] },
+  { name: "Coal Hound", hp: 32, moves: [["atk", 12], ["atk", 4]] },
+  { name: "Slag Knight", hp: 40, moves: [["grd", 10], ["atk", 14]] },
+  { name: "Die Warden", hp: 52, moves: [["atk", 9], ["atk", 15]], lock: true, boss: true },
+];
+
+/** Coins for winning fights 1 to 6 (the boss ends the run). */
+export const COINS = [5, 5, 6, 6, 8, 0];
+
+/** Fights 3 to 5 (index 2 to 4) can be elite, at most 2 a run. */
+export const ELITE = { slots: [2, 3, 4], chance: 0.5, max: 2, hp: 1.25, hit: 1, coins: 4 };
+
+/** The forge opens after these fight indexes: after fight 3 and after fight 5. */
+export const FORGE_AFTER = [2, 4];
+
+export interface SkinDef {
+  n: string;
+  bg: string;
+  ink: string;
+  sh: string;
+  b: string; // bonus text
+}
+
+export const SKINS = {
+  bone: { n: "Bone", bg: "#efe3cf", ink: "#2a2118", sh: "#cdbca1", b: "No bonus." },
+  toxic: { n: "Toxic", bg: "#9be36b", ink: "#13260a", sh: "#62a83c", b: "Each 1 or 2 adds 2 poison. It hits next turn, ignores block, then clears." },
+  healing: { n: "Overshield", bg: "#ffc2d6", ink: "#3a0f1e", sh: "#d98aa6", b: "Heal 2 on perfect block." },
+  frost: { n: "Frost", bg: "#c4e3f6", ink: "#0f2433", sh: "#8db6d1", b: "Each Guard die blocks 1 extra." },
+} satisfies Record<string, SkinDef>;
+
+export type SkinId = keyof typeof SKINS;
+
+export const SKIN_BONUS = { toxicPoison: 2, overshieldHeal: 2, frostBlock: 1 };
+
+export const SHOP = { size: 5, skins: 2, cardPrice: 4, skinPrice: 5 };
+/** Skins with their own price or shop odds. chance 1 = same odds as other skins. */
+export const SKIN_SPECIAL: Partial<Record<SkinId, { chance: number; price: number }>> = {
+  healing: { chance: 1, price: 7 },
+};
+
+export const PRICE = {
+  face: 2, // raise a die face by 1
+  dropFace: 3, // first face removal; each one after costs 2 more, up to 5
+  dropFaceStep: 2,
+  dropFaceMax: 5,
+  card: 3, // first card upgrade; each one after costs 3 more
+  cardStep: 3,
+  dropCard: 3, // first card removal; each one after costs 3 more
+  dropCardStep: 3,
+};
+
+export const LIMITS = { minDeck: 8, maxCopies: 2, maxBench: 1, minFaces: 4 };

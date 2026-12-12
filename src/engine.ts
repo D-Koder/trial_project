@@ -1,0 +1,421 @@
+// Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
+import {
+  CARDS, CONFIG, COINS, ELITE, ENEMIES, FORGE_AFTER, LIMITS, PRICE, REWARDS, SHOP, SKIN_BONUS,
+  SKIN_SPECIAL, SKINS, STARTER,
+  type CardId, type DeckCard, type Enemy, type Move, type SkinId,
+} from "./data.ts";
+
+export type Rng = () => number;
+
+/** A small seeded random generator (mulberry32) for tests and replays. */
+export function seeded(seed: number): Rng {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function shuffle<T>(a: T[], rng: Rng): T[] {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+const clamp = (v: number) => Math.max(1, Math.min(6, v));
+
+// ---------- Cards ----------
+
+export const base = (id: DeckCard): CardId => id.replace("+", "") as CardId;
+export const isUp = (id: DeckCard) => id.endsWith("+");
+export const upgraded = (id: DeckCard): DeckCard => (isUp(id) ? id : (`${base(id)}+` as DeckCard));
+export const cardName = (id: DeckCard) => CARDS[base(id)].n + (isUp(id) ? "+" : "");
+export const cardText = (id: DeckCard) => (isUp(id) ? CARDS[base(id)].u : CARDS[base(id)].t);
+export const isFree = (id: DeckCard) => isUp(id) && "free" in CARDS[base(id)];
+
+// ---------- Run ----------
+
+export interface Run {
+  hp: number;
+  deck: DeckCard[];
+  bench: DeckCard[]; // cards left out of the next fight
+  fight: number; // index into ENEMIES
+  coins: number;
+  elites: number[]; // fight indexes that are elite this run
+  dice: number[][]; // faces of each die
+  skins: SkinId[]; // owned this run
+  skin: SkinId; // worn
+  ups: number; // card upgrades bought this run
+  drops: number; // cards removed this run
+  faceDrops: number; // dice faces removed this run
+  tokenGiven: boolean;
+}
+
+export function createRun(rng: Rng): Run {
+  return {
+    hp: CONFIG.hp,
+    deck: [...STARTER],
+    bench: [],
+    fight: 0,
+    coins: 0,
+    elites: shuffle(ELITE.slots.filter(() => rng() < ELITE.chance), rng).slice(0, ELITE.max),
+    dice: Array.from({ length: CONFIG.dice }, () => [1, 2, 3, 4, 5, 6]),
+    skins: ["bone"],
+    skin: "bone",
+    ups: 0,
+    drops: 0,
+    faceDrops: 0,
+    tokenGiven: false,
+  };
+}
+
+export const isElite = (run: Run) => run.elites.includes(run.fight);
+export const isLastFight = (run: Run) => run.fight >= ENEMIES.length - 1;
+export const forgeNext = (run: Run) => FORGE_AFTER.includes(run.fight);
+export const forgeLater = (run: Run) => FORGE_AFTER.some((x) => x > run.fight);
+
+export function eliteOf(e: Enemy): Enemy {
+  return {
+    ...e,
+    hp: Math.round(e.hp * ELITE.hp),
+    moves: e.moves.map(([k, a]) => [k, a + ELITE.hit] as Move),
+  };
+}
+
+/** The enemy for the current fight, made elite when this fight is elite. */
+export const enemyFor = (run: Run): Enemy => (isElite(run) ? eliteOf(ENEMIES[run.fight]) : ENEMIES[run.fight]);
+export const coinsFor = (run: Run) => COINS[run.fight] + (isElite(run) ? ELITE.coins : 0);
+
+export const ownedCards = (run: Run) => [...run.deck, ...run.bench];
+export const copiesOf = (run: Run, id: DeckCard) => ownedCards(run).filter((x) => base(x) === base(id)).length;
+export const canAdd = (run: Run, id: DeckCard) => copiesOf(run, id) < LIMITS.maxCopies;
+
+/** Leave a card out of the next fight. Returns an error message, or null when done. */
+export function benchCard(run: Run, id: DeckCard): string | null {
+  if (run.bench.length >= LIMITS.maxBench) return `You can leave out only ${LIMITS.maxBench} card. Bring it back first.`;
+  if (run.deck.length <= LIMITS.minDeck) return `You need at least ${LIMITS.minDeck} cards to fight.`;
+  const i = run.deck.indexOf(id);
+  if (i < 0) return null;
+  run.deck.splice(i, 1);
+  run.bench.push(id);
+  return null;
+}
+
+export function unbenchCard(run: Run, id: DeckCard) {
+  const i = run.bench.indexOf(id);
+  if (i < 0) return;
+  run.bench.splice(i, 1);
+  run.deck.push(id);
+}
+
+export const canStartFight = (run: Run) => run.deck.length >= LIMITS.minDeck;
+
+// ---------- Prices ----------
+
+export const cardUpPrice = (run: Run) => PRICE.card + PRICE.cardStep * run.ups;
+export const cardDropPrice = (run: Run) => PRICE.dropCard + PRICE.dropCardStep * run.drops;
+export const faceDropPrice = (run: Run) => Math.min(PRICE.dropFaceMax, PRICE.dropFace + PRICE.dropFaceStep * run.faceDrops);
+export const skinPrice = (id: SkinId) => SKIN_SPECIAL[id]?.price ?? SHOP.skinPrice;
+
+// ---------- Fight ----------
+
+export interface Die {
+  v: number;
+  slot: "atk" | "grd";
+  lock: boolean;
+  dbl?: boolean; // Shield: blocks double
+}
+
+export interface FightEnemy extends Enemy {
+  hpNow: number;
+  block: number;
+  turn: number;
+  poison: number;
+}
+
+export interface Fight {
+  e: FightEnemy;
+  block: number;
+  dice: Die[];
+  draw: DeckCard[];
+  hand: DeckCard[];
+  discard: DeckCard[];
+  plays: number;
+  log: string[];
+}
+
+export function createFight(run: Run, rng: Rng): Fight {
+  const e = enemyFor(run);
+  return {
+    e: { ...e, hpNow: e.hp, block: 0, turn: 0, poison: 0 },
+    block: 0,
+    dice: [],
+    draw: shuffle([...run.deck], rng),
+    hand: [],
+    discard: [],
+    plays: 0,
+    log: [],
+  };
+}
+
+export const rollFace = (faces: number[], rng: Rng) => faces[Math.floor(rng() * faces.length)];
+
+export function say(f: Fight, m: string) {
+  f.log.unshift(m);
+  f.log = f.log.slice(0, 2);
+}
+
+/** Roll dice, lock one on the boss, and draw back up to a full hand. */
+export function startTurn(run: Run, f: Fight, rng: Rng) {
+  f.block = 0;
+  f.plays = CONFIG.plays;
+  f.dice = run.dice.map((faces) => ({ v: rollFace(faces, rng), slot: "atk", lock: false }));
+  if (f.e.lock) {
+    const i = Math.floor(rng() * CONFIG.dice);
+    f.dice[i].lock = true;
+    say(f, `${f.e.name} locks die ${i + 1}. Cards can't change it.`);
+  }
+  while (f.hand.length < CONFIG.hand) {
+    if (!f.draw.length) {
+      f.draw = shuffle(f.discard, rng);
+      f.discard = [];
+    }
+    const c = f.draw.pop();
+    if (!c) break;
+    f.hand.push(c);
+  }
+}
+
+export const enemyMove = (f: Fight): Move => f.e.moves[f.e.turn % f.e.moves.length];
+
+/** Attack total: dice values, plus a bonus of CONFIG.pair for each die in a matching group. */
+export function attackTotal(dice: Die[]) {
+  const a = dice.filter((d) => d.slot === "atk");
+  const sum = a.reduce((n, d) => n + d.v, 0);
+  const counts: Record<number, number> = {};
+  a.forEach((d) => (counts[d.v] = (counts[d.v] || 0) + 1));
+  let bonus = 0;
+  Object.values(counts).forEach((k) => {
+    if (k >= 2) bonus += k * CONFIG.pair;
+  });
+  return { t: sum + bonus, bonus };
+}
+
+export function guardTotal(dice: Die[], skin: SkinId) {
+  return dice
+    .filter((d) => d.slot === "grd")
+    .reduce((n, d) => n + d.v * (d.dbl ? 2 : 1) + (skin === "frost" ? SKIN_BONUS.frostBlock : 0), 0);
+}
+
+/** Can this card act on this die? A locked die can't be changed, but Copy can copy from it. */
+export function canTargetDie(card: CardId, copyStep: number, die: Die) {
+  if (!die.lock) return true;
+  return card === "copy" && copyStep === 1;
+}
+
+/** Effect of a one-die card. Returns the new value and any HP cost. */
+export function cardEffect(card: CardId, up: boolean, v: number, roll: () => number): { v: number; hpCost: number } {
+  switch (card) {
+    case "nudgeUp": return { v: clamp(v + (up ? 2 : 1)), hpCost: 0 };
+    case "nudgeDown": return { v: clamp(v - (up ? 2 : 1)), hpCost: 0 };
+    case "hone": return { v: clamp(v + (up ? 3 : 2)), hpCost: 0 };
+    case "flip": return { v: 7 - v, hpCost: 0 };
+    case "hammer": return { v: 6, hpCost: up ? 0 : 2 };
+    case "echo": return { v: Math.max(v, roll(), up ? roll() : 0), hpCost: 0 };
+    default: return { v, hpCost: 0 };
+  }
+}
+
+/** Move a card from hand to discard and spend a play unless it's free. */
+export function useCard(f: Fight, i: number): DeckCard {
+  const id = f.hand.splice(i, 1)[0];
+  f.discard.push(id);
+  if (!isFree(id)) f.plays--;
+  return id;
+}
+
+export interface TurnResult {
+  dmg: number;
+  enemyDead: boolean;
+  playerDead: boolean;
+  healed: number;
+  poisonDue: number; // poison that hits before the next turn
+  lines: string[];
+}
+
+/** Resolve End turn: your attack, poison build-up, the enemy's move and skin bonuses. */
+export function resolveTurn(run: Run, f: Fight): TurnResult {
+  const { t } = attackTotal(f.dice);
+  const e = f.e;
+  const dmg = Math.max(0, t - e.block);
+  e.block = Math.max(0, e.block - t);
+  e.hpNow -= dmg;
+  const lines = [`You hit ${e.name} for ${dmg}.`];
+  const res: TurnResult = { dmg, enemyDead: false, playerDead: false, healed: 0, poisonDue: 0, lines };
+  if (e.hpNow <= 0) {
+    e.hpNow = 0;
+    res.enemyDead = true;
+    return res;
+  }
+  const added = run.skin === "toxic" ? SKIN_BONUS.toxicPoison * f.dice.filter((d) => d.v <= 2).length : 0;
+  if (added) {
+    e.poison += added;
+    lines.push(`You add ${added} poison.`);
+  }
+  f.block += guardTotal(f.dice, run.skin);
+  const [kind, amt] = enemyMove(f);
+  let perfect = false;
+  if (kind === "atk") {
+    const taken = Math.max(0, amt - f.block);
+    perfect = taken === 0;
+    run.hp -= taken;
+    lines.push(`${e.name} hits you for ${taken}.`);
+  } else {
+    e.block += amt;
+    lines.push(`${e.name} raises ${amt} block.`);
+  }
+  if (run.hp <= 0) {
+    run.hp = 0;
+    res.playerDead = true;
+    return res;
+  }
+  if (run.skin === "healing" && perfect) {
+    res.healed = Math.max(0, Math.min(SKIN_BONUS.overshieldHeal, CONFIG.hp - run.hp));
+    if (res.healed > 0) {
+      run.hp += res.healed;
+      lines.push(`Perfect block! You heal ${res.healed}.`);
+    }
+  }
+  res.poisonDue = e.poison;
+  return res;
+}
+
+/** Poison hits once, ignoring block, then clears. Returns the damage dealt. */
+export function applyPoison(f: Fight): number {
+  const p = f.e.poison;
+  f.e.poison = 0;
+  f.e.hpNow = Math.max(0, f.e.hpNow - p);
+  return p;
+}
+
+export function nextTurn(run: Run, f: Fight, rng: Rng) {
+  f.e.turn++;
+  f.discard.push(...f.hand);
+  f.hand = [];
+  startTurn(run, f, rng);
+}
+
+// ---------- After a fight ----------
+
+/** Card picks after a win: up to 3 cards you can still add, upgraded after an elite. */
+export function rewardOffers(run: Run, rng: Rng): DeckCard[] {
+  return shuffle(REWARDS.filter((id) => canAdd(run, id)), rng)
+    .slice(0, 3)
+    .map((id) => (isElite(run) ? upgraded(id) : id));
+}
+
+export function takeReward(run: Run, id: DeckCard | undefined) {
+  if (id && canAdd(run, id)) run.deck.push(id);
+}
+
+// ---------- Forge ----------
+
+export type Offer = { k: "card"; id: CardId; sold: boolean } | { k: "skin"; id: SkinId; sold: boolean };
+
+export const offerPrice = (o: Offer) => (o.k === "skin" ? skinPrice(o.id) : SHOP.cardPrice);
+
+export function makeShop(run: Run, rng: Rng): Offer[] {
+  const skinIds = (Object.keys(SKINS) as SkinId[]).filter(
+    (x) => !run.skins.includes(x) && rng() < (SKIN_SPECIAL[x]?.chance ?? 1),
+  );
+  const sk: Offer[] = shuffle(skinIds, rng).slice(0, SHOP.skins).map((id) => ({ k: "skin", id, sold: false }));
+  const cards: Offer[] = shuffle(REWARDS.filter((id) => canAdd(run, id)), rng)
+    .slice(0, SHOP.size - sk.length)
+    .map((id) => ({ k: "card", id, sold: false }));
+  return shuffle([...cards, ...sk], rng);
+}
+
+export interface ForgeResult {
+  ok: boolean;
+  msg: string;
+}
+
+function spend(run: Run, c: number): ForgeResult | null {
+  if (run.coins < c) return { ok: false, msg: `You need ${c} coins for that.` };
+  run.coins -= c;
+  return null;
+}
+
+export function buyOffer(run: Run, o: Offer): ForgeResult {
+  if (o.sold) return { ok: false, msg: "Already bought." };
+  if (o.k === "card" && !canAdd(run, o.id)) return { ok: false, msg: `You already have ${LIMITS.maxCopies} ${cardName(o.id)} cards.` };
+  const err = spend(run, offerPrice(o));
+  if (err) return err;
+  o.sold = true;
+  if (o.k === "skin") {
+    run.skins.push(o.id);
+    run.skin = o.id;
+    return { ok: true, msg: `${SKINS[o.id].n} skin bought and put on.` };
+  }
+  run.deck.push(o.id);
+  return { ok: true, msg: `${cardName(o.id)} added to your deck.` };
+}
+
+export function upgradeFace(run: Run, die: number, j: number): ForgeResult {
+  const fc = run.dice[die];
+  if (fc[j] >= 6) return { ok: false, msg: "That face is already 6." };
+  const err = spend(run, PRICE.face);
+  if (err) return err;
+  fc[j]++;
+  return { ok: true, msg: `Die ${die + 1}: face is now ${fc[j]}.` };
+}
+
+export function removeFace(run: Run, die: number, j: number): ForgeResult {
+  const fc = run.dice[die];
+  if (fc.length <= LIMITS.minFaces) return { ok: false, msg: `A die needs at least ${LIMITS.minFaces} faces.` };
+  const err = spend(run, faceDropPrice(run));
+  if (err) return err;
+  run.faceDrops++;
+  const v = fc.splice(j, 1)[0];
+  return { ok: true, msg: `Die ${die + 1}: removed a ${v} face.` };
+}
+
+function ownedList(run: Run, id: DeckCard) {
+  return run.bench.includes(id) ? run.bench : run.deck;
+}
+
+export function upgradeCard(run: Run, id: DeckCard): ForgeResult {
+  const arr = ownedList(run, id);
+  const i = arr.indexOf(id);
+  if (i < 0) return { ok: false, msg: "You don't have that card." };
+  if (isUp(id)) return { ok: false, msg: "That card is already upgraded." };
+  const err = spend(run, cardUpPrice(run));
+  if (err) return err;
+  run.ups++;
+  arr[i] = upgraded(id);
+  return { ok: true, msg: `${cardName(id)} is now ${cardName(upgraded(id))}.` };
+}
+
+export function removeCard(run: Run, id: DeckCard): ForgeResult {
+  const arr = ownedList(run, id);
+  const i = arr.indexOf(id);
+  if (i < 0) return { ok: false, msg: "You don't have that card." };
+  if (ownedCards(run).length <= LIMITS.minDeck) return { ok: false, msg: `You need at least ${LIMITS.minDeck} cards to fight.` };
+  const err = spend(run, cardDropPrice(run));
+  if (err) return err;
+  run.drops++;
+  arr.splice(i, 1);
+  return { ok: true, msg: `Removed 1 ${cardName(id)}.` };
+}
+
+/** One run token per finished run, won or lost. Returns true the first time only. */
+export function claimToken(run: Run): boolean {
+  if (run.tokenGiven) return false;
+  run.tokenGiven = true;
+  return true;
+}

@@ -1,0 +1,647 @@
+// Screens and taps. Rules live in engine.ts; this file only draws and calls them.
+import "./style.css";
+import { CONFIG, ENEMIES, LIMITS, PRICE, SKIN_SPECIAL, SKINS, type CardId, type DeckCard, type Enemy, type SkinId } from "./data.ts";
+import {
+  attackTotal, base, benchCard, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
+  cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
+  resolveTurn, applyPoison, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
+  upgradeFace, upgraded, useCard,
+  type Fight, type ForgeResult, type Offer, type Run,
+} from "./engine.ts";
+
+const rng = Math.random;
+const app = document.getElementById("app")!;
+const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+
+// ---------- Saved between runs ----------
+
+const store = {
+  get<T>(k: string, d: T): T {
+    try {
+      return (JSON.parse(localStorage.getItem(k) ?? "null") as T) ?? d;
+    } catch {
+      return d;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      /* storage blocked: tokens just won't persist */
+    }
+  },
+};
+let tokens = Number(store.get("csd_tokens", 0)) || 0;
+
+// ---------- Screen state ----------
+
+type Screen = "prep" | "fight" | "reward" | "forge" | "win" | "lose";
+interface Mode {
+  card: number;
+  id: CardId;
+  up: boolean;
+  name: string;
+  step: number;
+  used: boolean;
+  target?: number;
+  first?: number;
+}
+type Sel = { k: "face"; i: number; j: number } | { k: "card"; id: DeckCard } | null;
+
+let run: Run;
+let f: Fight;
+let mode: Mode | null = null;
+let screen: Screen = "prep";
+let rolled = false;
+let busy = false;
+let poisonFx = 0;
+let offers: DeckCard[] = [];
+let shop: Offer[] = [];
+let showDeck = false;
+let sel: Sel = null;
+let forgeMsg = "";
+let prepMsg = "";
+let forgeTab: "shop" | "upgrade" | "remove" = "shop";
+
+const eliteTag = '<span class="rare elite">Elite</span>';
+const nameCls = (e: Enemy) => (e.boss ? "boss" : isElite(run) ? "elite" : "");
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+function applySkin() {
+  const k = SKINS[run?.skin ?? "bone"];
+  const r = document.documentElement.style;
+  r.setProperty("--bone", k.bg);
+  r.setProperty("--boneInk", k.ink);
+  r.setProperty("--boneSh", k.sh);
+}
+
+// ---------- Flow ----------
+
+function newRun() {
+  run = createRun(rng);
+  applySkin();
+  prep();
+}
+
+function prep() {
+  screen = "prep";
+  showDeck = false;
+  prepMsg = "";
+  render();
+}
+
+function startFight() {
+  if (!canStartFight(run)) return;
+  busy = false;
+  poisonFx = 0;
+  mode = null;
+  f = createFight(run, rng);
+  screen = "fight";
+  turn();
+}
+
+function turn() {
+  mode = null;
+  startTurn(run, f, rng);
+  rolled = true;
+  render();
+}
+
+function wear(id: SkinId) {
+  run.skin = id;
+  applySkin();
+  render();
+}
+
+function winFight() {
+  if (isLastFight(run)) {
+    screen = "win";
+    render();
+    return;
+  }
+  run.coins += coinsFor(run);
+  offers = rewardOffers(run, rng);
+  screen = "reward";
+  render();
+}
+
+function pick(i: number) {
+  takeReward(run, offers[i]);
+  if (!forgeNext(run)) {
+    leaveForge();
+    return;
+  }
+  sel = null;
+  forgeMsg = "";
+  forgeTab = "shop";
+  shop = makeShop(run, rng);
+  screen = "forge";
+  render();
+}
+
+function leaveForge() {
+  run.fight++;
+  prep();
+}
+
+// ---------- Fight taps ----------
+
+function tapCard(i: number) {
+  const id = f.hand[i];
+  if (busy || mode?.used) return;
+  if (f.plays <= 0 && !isFree(id)) return;
+  if (mode && mode.card === i) {
+    mode = null;
+    render();
+    return;
+  }
+  mode = { card: i, id: base(id), up: isUp(id), name: cardName(id), step: 0, used: false };
+  render();
+}
+
+function tapDie(k: number) {
+  const d = f.dice[k];
+  if (!mode) {
+    d.slot = d.slot === "atk" ? "grd" : "atk";
+    render();
+    return;
+  }
+  const m = mode;
+  if (!canTargetDie(m.id, m.step, d)) {
+    say(f, "That die is locked. You can still copy from it.");
+    render();
+    return;
+  }
+  if (m.id === "copy") {
+    if (m.step === 0) {
+      m.target = k;
+      m.step = 1;
+      render();
+      return;
+    }
+    if (k === m.target || m.target === undefined) return;
+    f.dice[m.target].v = d.v;
+    useCard(f, m.card);
+    say(f, `Copy: die ${m.target + 1} is now ${d.v}`);
+    mode = null;
+    render();
+    return;
+  }
+  if (m.id === "reroll") {
+    if (!m.used) {
+      useCard(f, m.card);
+      m.used = true;
+      m.first = k;
+    } else if (k === m.first) return;
+    d.v = rollFace(run.dice[k], rng);
+    say(f, `Reroll: die ${k + 1} rolled ${d.v}`);
+    m.step++;
+    if (m.step >= 2) mode = null;
+    render();
+    if (m.step < 2) shakeDie(k);
+    return;
+  }
+  const before = d.v;
+  if (m.id === "shield") {
+    d.slot = "grd";
+    d.dbl = true;
+  } else {
+    const r = cardEffect(m.id, m.up, d.v, () => rollFace(run.dice[k], rng));
+    d.v = r.v;
+    run.hp -= r.hpCost;
+  }
+  useCard(f, m.card);
+  say(f, `${m.name}: die ${k + 1} ${before} → ${d.v}`);
+  mode = null;
+  if (run.hp <= 0) {
+    run.hp = 0;
+    screen = "lose";
+  }
+  render();
+}
+
+function endTurn() {
+  if (busy) return;
+  mode = null;
+  const res = resolveTurn(run, f);
+  float(res.dmg ? `-${res.dmg}` : "Blocked");
+  if (res.enemyDead) {
+    winFight();
+    return;
+  }
+  f.log = [res.lines.join(" ")];
+  if (res.playerDead) {
+    screen = "lose";
+    render();
+    return;
+  }
+  if (res.poisonDue > 0) {
+    // Pause so the poison hit is easy to see.
+    const fx = f;
+    busy = true;
+    render();
+    setTimeout(() => {
+      if (f !== fx) return;
+      const p = applyPoison(f);
+      res.lines.push(`Toxic poison deals ${p}.`);
+      f.log = [res.lines.join(" ")];
+      poisonFx = p;
+      render();
+      setTimeout(() => {
+        if (f !== fx) return;
+        poisonFx = 0;
+        busy = false;
+        if (f.e.hpNow <= 0) {
+          winFight();
+          return;
+        }
+        nextTurn(run, f, rng);
+        rolled = true;
+        render();
+      }, 1400);
+    }, 700);
+    return;
+  }
+  nextTurn(run, f, rng);
+  rolled = true;
+  render();
+}
+
+// ---------- Forge taps ----------
+
+function show(r: ForgeResult) {
+  forgeMsg = r.msg;
+  render();
+}
+
+function buy(n: number) {
+  const o = shop[n];
+  if (!o) return;
+  const r = buyOffer(run, o);
+  if (r.ok && o.k === "skin") applySkin();
+  show(r);
+}
+
+function resetShop() {
+  if (tokens < 1) return show({ ok: false, msg: "You need 1 run token to reset the shop." });
+  tokens--;
+  store.set("csd_tokens", tokens);
+  shop = makeShop(run, rng);
+  show({ ok: true, msg: "Shop reset with new offers. 1 run token used." });
+}
+
+function forgeAct(act: "up" | "drop") {
+  if (!sel) return;
+  if (sel.k === "face") {
+    const { i, j } = sel;
+    const r = act === "up" ? upgradeFace(run, i, j) : removeFace(run, i, j);
+    if (r.ok && act === "drop") sel = null;
+    return show(r);
+  }
+  const id = sel.id;
+  const r = act === "up" ? upgradeCard(run, id) : removeCard(run, id);
+  const owned = run.deck.includes(id) || run.bench.includes(id);
+  if (!owned) sel = null;
+  show(r);
+}
+
+// ---------- Drawing ----------
+
+function float(txt: string) {
+  const el = document.createElement("div");
+  el.className = "float";
+  el.textContent = txt;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 900);
+}
+
+function shakeDie(k: number) {
+  const b = app.querySelector<HTMLElement>(`[data-die="${k}"]`);
+  if (!b) return;
+  b.classList.remove("shake");
+  void b.offsetWidth;
+  b.classList.add("shake");
+}
+
+function hint() {
+  if (!mode)
+    return f.plays > 0 || f.hand.some(isFree)
+      ? "Tap a die to switch Attack / Guard. Tap a card to use it."
+      : "No card plays left. Set your dice and end the turn.";
+  if (mode.id === "copy") return mode.step === 0 ? "Copy: tap the die to change." : "Copy: now tap the die to copy from.";
+  if (mode.id === "reroll") return mode.used ? "Reroll: tap one more die, or press Done." : "Reroll: tap a die to reroll.";
+  return `${mode.name}: tap a die.`;
+}
+
+function dieHTML(d: Fight["dice"][number], k: number) {
+  const target = mode?.id === "copy" && mode.step === 1 && mode.target === k;
+  const cls = ["die", d.slot, d.lock ? "locked" : "", target ? "target" : ""].join(" ");
+  const cells = Array.from({ length: 9 }, (_, i) => (PIPS[d.v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
+  const label = `Die ${k + 1}, ${d.v}, ${d.slot === "atk" ? "attack" : "guard"}${d.lock ? ", locked" : ""}`;
+  const tag = d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
+  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}<span class="tag">${tag}</span></button>`;
+}
+
+const countOf = (a: DeckCard[]) => {
+  const c: Partial<Record<DeckCard, number>> = {};
+  a.forEach((id) => (c[id] = (c[id] ?? 0) + 1));
+  return c;
+};
+const sortedIds = (c: Partial<Record<DeckCard, number>>) =>
+  (Object.keys(c) as DeckCard[]).sort((a, b) => cardName(a).localeCompare(cardName(b)));
+
+function deckHTML() {
+  const all = countOf(run.deck), dr = countOf(f.draw), di = countOf(f.discard), ha = countOf(f.hand);
+  const rows = sortedIds(all)
+    .map((id) => `<tr><td><b>${cardName(id)}</b> x${all[id]}<br><span class="small">${cardText(id)}</span></td><td class="num">${dr[id] ?? 0}</td><td class="num">${ha[id] ?? 0}</td><td class="num">${di[id] ?? 0}</td></tr>`)
+    .join("");
+  return `<div class="panel deckview"><div class="row"><span class="name">Your deck: ${run.deck.length} cards</span><button class="deckbtn" id="deck2">Close</button></div><table><thead><tr><th>Card</th><th class="num">Draw</th><th class="num">Hand</th><th class="num">Used</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function chipList(a: DeckCard[], attr: string) {
+  const c = countOf(a);
+  return sortedIds(c)
+    .map((id) => `<button class="chip ${isUp(id) ? "up" : ""}" ${attr}="${id}" data-hold="${id}">${cardName(id)}${(c[id] ?? 0) > 1 ? ` <i>x${c[id]}</i>` : ""}</button>`)
+    .join("");
+}
+
+const skinChips = () =>
+  run.skins.map((id) => `<button class="chip ${run.skin === id ? "on" : ""}" data-wear="${id}" data-hold="skin:${id}">${SKINS[id].n}</button>`).join("");
+
+function prepHTML() {
+  const e = ENEMIES[run.fight];
+  const short = run.deck.length < LIMITS.minDeck;
+  return `<div class="top"><h1>Get ready</h1><span class="small">Fight ${run.fight + 1} of ${ENEMIES.length}</span></div>
+  <div class="panel"><p class="name ${nameCls(e)}">Next: ${e.name}${isElite(run) ? " " + eliteTag : ""}</p>${isElite(run) ? '<p class="small">Elite fight: tougher than usual, but it pays more coins and offers upgraded cards.</p>' : ""}</div>
+  <div class="panel"><p class="small sub">Skin</p><div class="chips">${skinChips()}</div><p class="small" style="margin-top:6px">${SKINS[run.skin].b}</p></div>
+  <div class="panel"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
+  <p class="small sub">Left out: ${run.bench.length} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
+  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button>`;
+}
+
+function forgeHTML() {
+  const tab = (t: typeof forgeTab, l: string) => `<button class="tab ${forgeTab === t ? "on" : ""}" data-tab="${t}">${l}</button>`;
+  let body: string, bar: string;
+  if (forgeTab === "shop") {
+    body = `<div class="shop">${shop
+      .map((o, n) => {
+        const sk = o.k === "skin" ? SKINS[o.id] : null;
+        const name = o.k === "skin" ? `${SKINS[o.id].n} skin` : cardName(o.id);
+        const txt = o.k === "skin" ? SKINS[o.id].b : cardText(o.id);
+        const rare = o.k === "skin" && (SKIN_SPECIAL[o.id]?.chance ?? 1) < 1 ? ' <span class="rare">Rare</span>' : "";
+        const sw = sk ? `<span class="swatch" style="background:${sk.bg};color:${sk.ink}">6</span>` : "";
+        return `<div class="offer ${o.sold ? "sold" : ""}" data-hold="${o.k === "skin" ? "skin:" : ""}${o.id}">${sw}<div class="otext"><b>${name}${rare}</b><span class="small">${txt}</span></div><button class="deckbtn" data-buy="${n}" ${o.sold ? "disabled" : ""}>${o.sold ? "Bought" : `${offerPrice(o)}c`}</button></div>`;
+      })
+      .join("")}</div>`;
+    bar = `<div class="acts"><button class="deckbtn" id="reshop" ${tokens < 1 ? "disabled" : ""}>Reset shop · 1 run token</button><span class="small">You have ${plural(tokens, "run token")}.</span></div><p class="small"><b>Skin on:</b> ${SKINS[run.skin].n}. ${SKINS[run.skin].b}</p>${run.skins.length > 1 ? `<div class="chips">${skinChips()}</div>` : ""}`;
+  } else {
+    const up = forgeTab === "upgrade";
+    const cnt = countOf([...run.deck, ...run.bench]);
+    const faceOn = (i: number, j: number) => sel?.k === "face" && sel.i === i && sel.j === j;
+    body = `<p class="small sub">Dice faces</p>${run.dice
+      .map((fc, i) => `<div class="frow"><span class="small">Die ${i + 1}</span><div class="faces">${fc.map((v, j) => `<button class="face ${faceOn(i, j) ? "on" : ""}" data-face="${i},${j}">${v}</button>`).join("")}</div></div>`)
+      .join("")}
+    <p class="small sub">Cards</p><div class="chips">${sortedIds(cnt)
+      .map((id) => `<button class="chip ${sel?.k === "card" && sel.id === id ? "on" : ""} ${isUp(id) ? "up" : ""}" data-cid="${id}" data-hold="${id}">${cardName(id)}${(cnt[id] ?? 0) > 1 ? ` <i>x${cnt[id]}</i>` : ""}</button>`)
+      .join("")}</div>`;
+    bar = `<p class="small">${up ? "Tap a face or a card to upgrade it." : "Tap a face or a card to remove it."}</p>`;
+    if (sel?.k === "face") {
+      const v = run.dice[sel.i][sel.j];
+      bar = up
+        ? `<p class="small">Die ${sel.i + 1}, face ${v}</p><div class="acts"><button class="deckbtn" data-act="up" ${v >= 6 ? "disabled" : ""}>${v >= 6 ? "Already 6" : `Make it ${v + 1} · ${PRICE.face}c`}</button></div>`
+        : `<p class="small">Die ${sel.i + 1}, face ${v}</p><div class="acts"><button class="deckbtn" data-act="drop">Remove this face · ${faceDropPrice(run)}c</button></div><p class="small">Each face you remove costs 2 more than the last, up to 5.</p>`;
+    }
+    if (sel?.k === "card") {
+      const id = sel.id;
+      bar = up
+        ? isUp(id)
+          ? `<p class="small"><b>${cardName(id)}:</b> ${cardText(id)}</p><p class="small">Already upgraded.</p>`
+          : `<p class="small"><b>Now:</b> ${cardText(id)}</p><p class="small"><b>Upgraded:</b> ${cardText(upgraded(id))}</p><p class="small">Each card upgrade this run costs 3 more than the last.</p><div class="acts"><button class="deckbtn" data-act="up">Upgrade 1 · ${cardUpPrice(run)}c</button></div>`
+        : `<p class="small"><b>${cardName(id)}:</b> ${cardText(id)}</p><div class="acts"><button class="deckbtn" data-act="drop">Remove 1 · ${cardDropPrice(run)}c</button></div><p class="small">Each card you remove this run costs 3 more than the last.</p>`;
+    }
+  }
+  return `<div class="top"><h1>The forge</h1><span class="coins">${run.coins} coins</span></div>
+  <div class="tabs">${tab("shop", "Shop")}${tab("upgrade", "Upgrade")}${tab("remove", "Remove")}</div>
+  <div class="panel">${body}</div>
+  <div class="panel fbar">${forgeMsg ? `<p class="small msg">${forgeMsg}</p>` : ""}${bar}</div>
+  <button class="btn" id="leave">Leave the forge</button>`;
+}
+
+function rewardHTML() {
+  const elite = isElite(run);
+  const next = forgeNext(run) ? " The forge comes next." : forgeLater(run) ? " Save coins for the next forge." : "";
+  return `<h1>Fight ${run.fight + 1} won</h1><p class="small">You earned ${coinsFor(run)} coins${elite ? " for an elite" : ""} (${run.coins} total). Pick one ${elite ? "upgraded " : ""}card. You get 1 copy of it in your deck. You keep ${run.hp} HP.${next}</p><div class="picks">${offers
+    .map((id, i) => `<button class="card" data-pick="${i}" data-hold="${id}"><b>${cardName(id)}${isUp(id) ? ' <span class="rare">Rare</span>' : ""}</b><span>${cardText(id)}</span></button>`)
+    .join("")}<button class="btn ghost" data-pick="-1">Skip</button></div>`;
+}
+
+function endHTML() {
+  if (claimToken(run)) {
+    tokens++;
+    store.set("csd_tokens", tokens);
+  }
+  const won = screen === "win";
+  const line = won ? `You beat all ${ENEMIES.length} fights with ${run.hp} HP left.` : `You fell in fight ${run.fight + 1} of ${ENEMIES.length}.`;
+  return `<h1>Cardsmith Dice</h1><div class="panel"><p class="name">${won ? "Run won" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">You earned 1 run token. You have ${tokens}. Spend one at the forge to reset the shop.</p></div><button class="btn" id="again">Start a new run</button>`;
+}
+
+const RULES = `<details class="rules"><summary>How to play</summary><ul>
+  <li>Each turn you roll 3 dice and draw 3 cards. You can play 2 cards.</li>
+  <li>Cards change dice faces. Tap a card, then tap a die.</li>
+  <li>Tap a die to set it to Attack or Guard. Attack dice add up to your damage. Guard dice block the enemy's hit.</li>
+  <li>Two or more Attack dice with the same face get +2 damage each.</li>
+  <li>The enemy shows its next move. Win 6 fights to win the run. Your HP carries over.</li>
+  <li>The last enemy locks one die each turn, so cards can't change it. You can still copy a locked die onto another one.</li>
+  <li>Before each fight you can swap your skin and leave cards out of your deck. You need at least 8 cards and can leave out only 1. Cards you leave out stay yours. You can own at most 2 copies of any card.</li>
+  <li>Fights 3, 4 and 5 can be elite, at most 2 a run. You see the Elite tag before the fight. Elites have about a quarter more HP and each move is 1 stronger, but give 4 extra coins and offer upgraded cards.</li>
+  <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. Removing a die face costs 3, then 5.</li>
+  <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop.</li>
+</ul><button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
+
+function fightHTML() {
+  const e = f.e;
+  const [kind, amt] = f.e.moves[f.e.turn % f.e.moves.length];
+  const A = attackTotal(f.dice);
+  const off = (id: DeckCard) => (f.plays <= 0 && !isFree(id)) || !!mode?.used;
+  const bubbles = poisonFx
+    ? [8, 22, 37, 51, 66, 80, 92].map((x, i) => `<i class="bub" style="left:${x}%;width:${8 + (i % 3) * 5}px;height:${8 + (i % 3) * 5}px;animation-delay:${i * 0.17}s"></i>`).join("")
+    : "";
+  return `
+  <div class="top"><h1>Cardsmith Dice</h1><span class="small">Fight ${run.fight + 1} of ${ENEMIES.length} · ${run.coins}c · <button class="deckbtn" id="deck">Deck (${run.deck.length})</button></span></div>
+  ${showDeck ? deckHTML() : ""}
+  <div class="panel${poisonFx ? " toxic" : ""}">
+    <div class="row"><span class="name ${nameCls(e)}">${e.name}${isElite(run) ? " " + eliteTag : ""}</span><span class="intent ${kind}">Next: ${kind === "atk" ? "Attack" : "Guard"} ${amt}</span></div>
+    <div class="bar"><i style="width:${(e.hpNow / e.hp) * 100}%"></i></div>
+    <div class="row small" style="margin-top:4px"><span>${e.hpNow} / ${e.hp} HP</span><span>${e.block ? `Block ${e.block}` : ""}</span></div>${bubbles}
+  </div>
+  <div class="dice">${f.dice.map(dieHTML).join("")}</div>
+  <div class="totals">
+    <div class="tot a"><span class="small">Attack</span><b>${A.t}</b><span class="small">${A.bonus ? `includes +${A.bonus} match bonus` : "match faces for a bonus"}</span></div>
+    <div class="tot g"><span class="small">Guard</span><b>${guardTotal(f.dice, run.skin)}</b><span class="small">${f.dice.some((d) => d.dbl && d.slot === "grd") ? "includes a doubled die" : "blocks enemy damage"}</span></div>
+  </div>${run.skin !== "bone" ? `<p class="small skinline"><b>${SKINS[run.skin].n} skin:</b> ${SKINS[run.skin].b}</p>` : ""}
+  <div class="hint">${hint()}${mode?.used ? ' <button class="btn ghost" id="done" style="width:auto;padding:8px 14px;font-size:14px;min-height:36px">Done</button>' : ""}</div>
+  <div class="row small"><span>Hand</span><span>Plays left: ${f.plays}</span></div>
+  <div class="hand">${f.hand
+    .map((id, i) => `<button class="card ${mode?.card === i && !mode.used ? "sel" : ""} ${off(id) ? "off" : ""}" data-card="${i}" data-hold="${id}" ${off(id) ? 'aria-disabled="true"' : ""}><b>${cardName(id)}</b><span>${cardText(id)}</span></button>`)
+    .join("")}</div>
+  <button class="btn" id="end">End turn</button>
+  <div class="panel"><div class="row"><span class="name">You</span><span class="small">${run.hp} / ${CONFIG.hp} HP</span></div><div class="bar me"><i style="width:${(Math.max(0, run.hp) / CONFIG.hp) * 100}%"></i></div></div>
+  <div class="log">${f.log.map((l) => `<div>${l}</div>`).join("")}</div>
+  ${RULES}`;
+}
+
+function on(sel: string, fn: (el: HTMLElement) => void) {
+  app.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => fn(b)));
+}
+
+function render() {
+  if (screen === "prep") {
+    app.innerHTML = prepHTML();
+    on("[data-wear]", (b) => wear(b.dataset.wear as SkinId));
+    on("[data-out]", (b) => {
+      prepMsg = benchCard(run, b.dataset.out as DeckCard) ?? "";
+      render();
+    });
+    on("[data-in]", (b) => {
+      unbenchCard(run, b.dataset.in as DeckCard);
+      prepMsg = "";
+      render();
+    });
+    on("#go", startFight);
+    return;
+  }
+  if (screen === "win" || screen === "lose") {
+    app.innerHTML = endHTML();
+    on("#again", newRun);
+    return;
+  }
+  if (screen === "forge") {
+    app.innerHTML = forgeHTML();
+    on("[data-tab]", (b) => {
+      forgeTab = b.dataset.tab as typeof forgeTab;
+      sel = null;
+      forgeMsg = "";
+      render();
+    });
+    on("[data-face]", (b) => {
+      const [i, j] = (b.dataset.face ?? "0,0").split(",").map(Number);
+      sel = { k: "face", i, j };
+      forgeMsg = "";
+      render();
+    });
+    on("[data-cid]", (b) => {
+      sel = { k: "card", id: b.dataset.cid as DeckCard };
+      forgeMsg = "";
+      render();
+    });
+    on("[data-act]", (b) => forgeAct(b.dataset.act as "up" | "drop"));
+    on("[data-buy]", (b) => buy(Number(b.dataset.buy)));
+    on("[data-wear]", (b) => wear(b.dataset.wear as SkinId));
+    on("#reshop", resetShop);
+    on("#leave", leaveForge);
+    return;
+  }
+  if (screen === "reward") {
+    app.innerHTML = rewardHTML();
+    on("[data-pick]", (b) => pick(Number(b.dataset.pick)));
+    return;
+  }
+  app.innerHTML = fightHTML();
+  on("[data-die]", (b) => tapDie(Number(b.dataset.die)));
+  on("[data-card]", (b) => tapCard(Number(b.dataset.card)));
+  on("#end", endTurn);
+  if (poisonFx) app.insertAdjacentHTML("beforeend", `<div class="toxpop" role="status">-${poisonFx} HP<span>Toxic poison</span></div>`);
+  if (busy) app.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  on("#deck2", () => {
+    showDeck = false;
+    render();
+  });
+  on("#deck", () => {
+    showDeck = !showDeck;
+    render();
+  });
+  on("#tryForge", () => {
+    run.fight = 4;
+    run.coins = 14;
+    showDeck = false;
+    pick(-1);
+  });
+  on("#done", () => {
+    mode = null;
+    render();
+  });
+  if (rolled) {
+    rolled = false;
+    f.dice.forEach((_, k) => shakeDie(k));
+  }
+}
+
+// ---------- Hold a card or skin to see its details ----------
+
+let holdT: number | undefined;
+let holdEl: HTMLElement | null = null;
+let holdX = 0, holdY = 0, eatClick = false;
+
+function holdHTML(k: string) {
+  if (k.startsWith("skin:")) {
+    const id = k.slice(5) as SkinId;
+    const sk = SKINS[id];
+    const state = run.skins.includes(id) ? (run.skin === id ? "Wearing it now." : "You own it.") : "Not owned yet.";
+    return `<b>${sk.n} skin</b><p>${sk.b}</p><p class="small">${state}</p>`;
+  }
+  const id = k as DeckCard;
+  const more = isUp(id)
+    ? `<p class="small">Upgraded.</p>`
+    : `<p class="small"><b style="display:inline;font:inherit;color:#ffc65c">Upgraded:</b> ${cardText(upgraded(id))}</p>`;
+  return `<b>${cardName(id)}</b><p>${cardText(id)}</p>${more}`;
+}
+
+function hideHold() {
+  clearTimeout(holdT);
+  holdT = undefined;
+  holdEl?.remove();
+  holdEl = null;
+}
+
+document.addEventListener("pointerdown", (ev) => {
+  const t = (ev.target as HTMLElement).closest<HTMLElement>("[data-hold]");
+  hideHold();
+  if (!t) return;
+  holdX = ev.clientX;
+  holdY = ev.clientY;
+  holdT = window.setTimeout(() => {
+    holdEl = document.createElement("div");
+    holdEl.className = "holdinfo";
+    holdEl.setAttribute("role", "status");
+    holdEl.innerHTML = holdHTML(t.dataset.hold ?? "");
+    document.body.appendChild(holdEl);
+    eatClick = true;
+  }, 400);
+});
+document.addEventListener("pointermove", (ev) => {
+  if (holdT && !holdEl && Math.hypot(ev.clientX - holdX, ev.clientY - holdY) > 10) hideHold();
+});
+for (const n of ["pointerup", "pointercancel"]) {
+  document.addEventListener(n, () => {
+    clearTimeout(holdT);
+    holdT = undefined;
+    if (holdEl) {
+      const e = holdEl;
+      holdEl = null;
+      setTimeout(() => e.remove(), 150);
+    }
+  });
+}
+document.addEventListener("click", (ev) => {
+  if (eatClick) {
+    eatClick = false;
+    ev.stopPropagation();
+    ev.preventDefault();
+  }
+}, true);
+document.addEventListener("contextmenu", (ev) => {
+  if ((ev.target as HTMLElement).closest("[data-hold]")) ev.preventDefault();
+});
+
+newRun();

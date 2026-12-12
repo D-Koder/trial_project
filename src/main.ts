@@ -442,7 +442,9 @@ function setPips(el: HTMLElement, v: number) {
  * so the side face comes over the edge, then the opposite face lands on top.
  */
 function rollCube(el: HTMLElement, from: number, to: number) {
-  const d = el.clientWidth / 2;
+  const r = el.getBoundingClientRect();
+  const W = r.width;
+  const d = W / 2;
   const sides = [1, 2, 3, 4, 5, 6].filter((v) => v !== from && v !== to);
   const side = sides[Math.floor(Math.random() * sides.length)];
   const rest = sides.filter((v) => v !== side && v !== 7 - side);
@@ -454,15 +456,22 @@ function rollCube(el: HTMLElement, from: number, to: number) {
     [rest[0], "rotateY(-90deg)"], // left
     [rest[1], "rotateY(90deg)"], // right
   ];
-  const cube = document.createElement("div");
-  cube.className = "cube";
-  cube.innerHTML = faces
-    .map(([v, rot]) => {
-      const cells = Array.from({ length: 9 }, (_, i) => (PIPS[v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
-      return `<div class="face" style="transform:${rot} translateZ(${d}px)">${cells}</div>`;
-    })
-    .join("");
-  el.appendChild(cube);
+  // Overlay with exact pixel sizes, laid over the tile (sizes inside the grid tile came out wrong).
+  const wrap = document.createElement("div");
+  wrap.className = `cubewrap ${el.classList.contains("grd") ? "grd" : "atk"}`;
+  Object.assign(wrap.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${W}px`, height: `${r.height}px` });
+  const face = `width:${W}px;height:${r.height}px;padding:${W * 0.14}px`;
+  wrap.innerHTML =
+    `<div class="cube" style="width:${W}px;height:${r.height}px">` +
+    faces
+      .map(([v, rot]) => {
+        const cells = Array.from({ length: 9 }, (_, i) => (PIPS[v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
+        return `<div class="face" style="${face};transform:${rot} translateZ(${d}px)">${cells}</div>`;
+      })
+      .join("") +
+    "</div>";
+  document.body.appendChild(wrap);
+  const cube = wrap.firstElementChild as HTMLElement;
   el.classList.add("cubing");
   pendingFx++;
   const at = (deg: number, hop: number) => ({ transform: `translateY(${hop}px) translateZ(${-d}px) rotateX(${deg}deg)` });
@@ -471,14 +480,14 @@ function rollCube(el: HTMLElement, from: number, to: number) {
   const finish = () => {
     if (done) return;
     done = true;
-    cube.remove();
+    wrap.remove();
     el.classList.remove("cubing");
     pendingFx--;
     pulse(el, "land");
   };
   anim.onfinish = finish;
   anim.oncancel = finish;
-  setTimeout(finish, 900); // safety net if the tile was redrawn mid-roll
+  setTimeout(finish, 900); // safety net
 }
 function faceFx(card: CardId, k: number, change = 0, from?: number) {
   const el = dieEl(k);

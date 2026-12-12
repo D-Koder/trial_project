@@ -135,9 +135,10 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .float.hurt{color:var(--bad);top:68%}
 .float.heal{color:#6fd47a;top:62%;font-size:28px}
 @media(prefers-reduced-motion:reduce){.die.lunge,.die.brace,.panel.glow{animation:none}}
-.die.cubing{perspective:700px;background:transparent;box-shadow:none;outline-color:transparent}
-.die.cubing>span:not(.tag){visibility:hidden}
-.die .tag{z-index:2}
-.cube{position:absolute;inset:0;transform-style:preserve-3d;pointer-events:none}
-.cube .face{position:absolute;inset:0;border-radius:18px;background:var(--bone);box-shadow:inset 0 -6px 0 var(--boneSh),inset 0 0 0 1px #0002;padding:14%;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);backface-visibility:hidden}
-.die.atk .face{outline:4px solid var(--ember)}.die.grd .face{outline:4px solid var(--guard)}
+.die.cubing{background:transparent;box-shadow:none;outline-color:transparent}
+.die.cubing>span{visibility:hidden}
+.cubewrap{position:fixed;z-index:50;perspective:700px;pointer-events:none}
+.cube{position:absolute;left:0;top:0;transform-style:preserve-3d}
+.cube .face{position:absolute;left:0;top:0;box-sizing:border-box;border-radius:18px;background:var(--bone);color:var(--boneInk);box-shadow:inset 0 -6px 0 var(--boneSh),inset 0 0 0 1px #0002;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);backface-visibility:hidden}
+.cube .p{width:62%;aspect-ratio:1;border-radius:50%;background:var(--boneInk);place-self:center}
+.cubewrap.atk .face{outline:4px solid var(--ember)}.cubewrap.grd .face{outline:4px solid var(--guard)}

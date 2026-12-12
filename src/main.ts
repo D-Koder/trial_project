@@ -437,21 +437,56 @@ function setPips(el: HTMLElement, v: number) {
   const cells = Array.from(el.children).slice(0, 9) as HTMLElement[];
   cells.forEach((c, i) => (c.className = PIPS[v].includes(i) ? "p" : ""));
 }
+/**
+ * Flip: build a real 3D die over the tile and roll it two quarter turns forward,
+ * so the side face comes over the edge, then the opposite face lands on top.
+ */
+function rollCube(el: HTMLElement, from: number, to: number) {
+  const d = el.clientWidth / 2;
+  const sides = [1, 2, 3, 4, 5, 6].filter((v) => v !== from && v !== to);
+  const side = sides[Math.floor(Math.random() * sides.length)];
+  const rest = sides.filter((v) => v !== side && v !== 7 - side);
+  const faces: [number, string][] = [
+    [from, "rotateX(0deg)"], // front: what you see now
+    [side, "rotateX(-90deg)"], // bottom: rolls into view first
+    [to, "rotateX(180deg)"], // back: lands facing you
+    [7 - side, "rotateX(90deg)"], // top
+    [rest[0], "rotateY(-90deg)"], // left
+    [rest[1], "rotateY(90deg)"], // right
+  ];
+  const cube = document.createElement("div");
+  cube.className = "cube";
+  cube.innerHTML = faces
+    .map(([v, rot]) => {
+      const cells = Array.from({ length: 9 }, (_, i) => (PIPS[v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
+      return `<div class="face" style="transform:${rot} translateZ(${d}px)">${cells}</div>`;
+    })
+    .join("");
+  el.appendChild(cube);
+  el.classList.add("cubing");
+  pendingFx++;
+  const at = (deg: number, hop: number) => ({ transform: `translateY(${hop}px) translateZ(${-d}px) rotateX(${deg}deg)` });
+  const anim = cube.animate([at(0, 0), at(90, -14), at(180, 0)], { duration: 620, easing: "cubic-bezier(.45,0,.35,1)" });
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    cube.remove();
+    el.classList.remove("cubing");
+    pendingFx--;
+    pulse(el, "land");
+  };
+  anim.onfinish = finish;
+  anim.oncancel = finish;
+  setTimeout(finish, 900); // safety net if the tile was redrawn mid-roll
+}
 function faceFx(card: CardId, k: number, change = 0, from?: number) {
   const el = dieEl(k);
   switch (card) {
     case "flip": {
       sfx("flip");
-      // Roll over like a real die: two quarter turns, old face -> a side face -> opposite face.
-      if (!el || from === undefined || from === f.dice[k].v || reducedMotion()) return pulse(el, "tipover");
-      const to = f.dice[k].v;
-      const sides = [1, 2, 3, 4, 5, 6].filter((v) => v !== from && v !== to);
-      const side = sides[Math.floor(Math.random() * sides.length)];
-      setPips(el, from);
-      pulse(el, "tipover");
-      pendingFx++;
-      setTimeout(() => { if (el.isConnected) setPips(el, side); }, 130);
-      setTimeout(() => { if (el.isConnected) setPips(el, to); pendingFx--; }, 390);
+      if (!el || from === undefined || from === f.dice[k].v || reducedMotion() || typeof el.animate !== "function") return;
+      rollCube(el, from, f.dice[k].v);
       return;
     }
     case "copy": {

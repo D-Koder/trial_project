@@ -9,7 +9,7 @@ import {
   upgradeFace, upgraded, useCard, drawCards,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
-import { buzz, isMuted, pulse, sfx, toggleMute, tumble } from "./fx.ts";
+import { buzz, isMuted, isTumbling, pulse, sfx, toggleMute, tumble } from "./fx.ts";
 
 const rng = Math.random;
 const app = document.getElementById("app")!;
@@ -188,13 +188,14 @@ function tapDie(k: number) {
       return;
     }
     if (k === m.target || m.target === undefined) return;
+    const oldFace = f.dice[m.target].v;
     f.dice[m.target].v = d.v;
     useCard(f, m.card);
     say(f, `Copy: die ${m.target + 1} is now ${d.v}`);
     const changed = m.target;
     mode = null;
     render();
-    faceFx("copy", changed);
+    faceFx("copy", changed, d.v - oldFace, oldFace);
     return;
   }
   if (m.id === "reroll") {
@@ -235,10 +236,23 @@ function tapDie(k: number) {
     sfx("lose");
   }
   render();
-  if (screen === "fight") faceFx(m.id, k, d.v - before);
+  if (screen === "fight") faceFx(m.id, k, d.v - before, before);
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Wait until every die effect has finished (looping ones like poison bubbles don't count). Gives up after 2s. */
+async function settle() {
+  const start = Date.now();
+  const busyFx = () =>
+    isTumbling() ||
+    pendingFx > 0 ||
+    (app.getAnimations?.({ subtree: true }) ?? []).some((a) => {
+      if (a.playState !== "running") return false;
+      const t = a.effect?.getTiming();
+      return !(t && t.iterations === Infinity);
+    });
+  while (Date.now() - start < 2000 && busyFx()) await wait(30);
+}
 
 /**
  * End turn plays out in steps: a short pause so card animations finish, your attack,
@@ -248,11 +262,15 @@ async function endTurn() {
   if (busy) return;
   mode = null;
   busy = true;
-  render();
+  // Lock the buttons without redrawing, so a spin or bump that's still playing isn't cut off.
+  app.querySelectorAll("button").forEach((b) => (b.disabled = true));
   const fx = f;
   const gone = () => f !== fx || screen !== "fight";
 
-  // 1. Let any card animation finish, then your attack dice lunge at the enemy.
+  // 1. Let every die animation finish, then wait 0.25s, then your attack dice lunge.
+  await settle();
+  if (gone()) return;
+  render();
   await wait(250);
   if (gone()) return;
   const atkDice = Array.from(app.querySelectorAll(".die.atk"));
@@ -414,13 +432,26 @@ function rollDice(ks: number[]) {
 }
 
 /** Each card that changes a die gets its own animation and sound. */
-function faceFx(card: CardId, k: number, change = 0) {
+let pendingFx = 0;
+function setPips(el: HTMLElement, v: number) {
+  const cells = Array.from(el.children).slice(0, 9) as HTMLElement[];
+  cells.forEach((c, i) => (c.className = PIPS[v].includes(i) ? "p" : ""));
+}
+function faceFx(card: CardId, k: number, change = 0, from?: number) {
   const el = dieEl(k);
   switch (card) {
     case "flip":
-    case "copy":
+    case "copy": {
       sfx("flip");
-      return pulse(el, "spin");
+      // Spin like a real die on the table: old face first, new face lands mid-spin.
+      if (!el || from === undefined || from === f.dice[k].v || matchMedia("(prefers-reduced-motion: reduce)").matches) return pulse(el, "spin");
+      const to = f.dice[k].v;
+      setPips(el, from);
+      pulse(el, "spin");
+      pendingFx++;
+      setTimeout(() => { if (el.isConnected) setPips(el, to); pendingFx--; }, 190);
+      return;
+    }
     case "hammer":
       sfx("slam");
       buzz(50);

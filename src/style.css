@@ -114,8 +114,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .hurtflash{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle,transparent 45%,#ff2a1a55);animation:fade .45s forwards;z-index:50}
 @keyframes fade{to{opacity:0}}
 @media(prefers-reduced-motion:reduce){.die.rolling,.die.land,.die.pop,.jolt,.hurtshake{animation:none}.hurtflash{display:none}}
-.die.spin{animation:spin .34s ease-in-out}
-@keyframes spin{0%{transform:perspective(400px) rotateY(0)}50%{transform:perspective(400px) rotateY(90deg) scale(1.05)}100%{transform:perspective(400px) rotateY(0)}}
+.die.spin{animation:spin .4s cubic-bezier(.3,.7,.4,1)}
+@keyframes spin{0%{transform:none}45%{transform:translateY(-12px) rotate(200deg) scale(1.08)}80%{transform:translateY(0) rotate(345deg)}100%{transform:rotate(360deg)}}
 .die.bumpup{animation:bumpup .28s ease-out}
 @keyframes bumpup{0%{transform:none}40%{transform:translateY(-14px) scale(1.06)}100%{transform:none}}
 .die.bumpdown{animation:bumpdown .28s ease-out}

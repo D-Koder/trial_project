@@ -155,6 +155,9 @@ export function pulse(el: Element | null, cls: string) {
 }
 
 let tumbleId = 0;
+let tumbling = 0;
+/** True while any die is still flickering through faces. */
+export const isTumbling = () => tumbling > 0;
 /**
  * Make dice look like they tumble: the pips flicker through random faces, then land on the real value.
  * pipsFor(v) gives the cells to fill for a face. Stops early if the dice are redrawn.
@@ -169,10 +172,13 @@ export function tumble(dice: HTMLElement[], pipsFor: (v: number) => number[], fi
       cells.forEach((c, i) => (c.className = on.includes(i) ? "p" : ""));
     };
     el.classList.add("rolling");
+    tumbling++;
+    let done = false;
+    const finish = () => { if (!done) { done = true; tumbling--; } };
     const ticks = 5 + k * Math.round(stagger / 60);
     let n = 0;
     const step = () => {
-      if (id !== tumbleId || !el.isConnected) return;
+      if (id !== tumbleId || !el.isConnected) return finish();
       if (n++ < ticks) {
         set(1 + Math.floor(Math.random() * 6));
         setTimeout(step, 60);
@@ -180,6 +186,7 @@ export function tumble(dice: HTMLElement[], pipsFor: (v: number) => number[], fi
         set(finals[k]);
         el.classList.remove("rolling");
         pulse(el, "land");
+        finish();
       }
     };
     step();

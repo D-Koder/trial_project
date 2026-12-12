@@ -157,14 +157,15 @@ export const PERKS = {
   tough: { n: "Tough", t: "Start with 45 max HP.", cost: 3 },
   pocket: { n: "Pocket money", t: "Start with 4 coins.", cost: 3 },
   sharp: { n: "Sharp start", t: "1 starter card begins upgraded.", cost: 4 },
-  quick: { n: "Quick hands", t: "Draw 4 cards on each fight's first turn.", cost: 4 },
+  quick: { n: "Quick hands", t: "Draw 1 extra card on each fight's first 2 turns.", cost: 4 },
+  quickplus: { n: "Quick hands+", t: "Also 1 extra play on each fight's first 2 turns. Needs Quick hands.", cost: 5 },
   rest: { n: "Rest stop", t: "Heal 5 HP at each forge.", cost: 4 },
   lucky: { n: "Lucky face", t: "Die 1 gets a 6 in place of its 1.", cost: 5 },
 } satisfies Record<string, { n: string; t: string; cost: number }>;
 
 export type PerkId = keyof typeof PERKS;
 
-export const PERK_VALUE = { toughHp: 5, pocketCoins: 4, quickHand: 4, restHeal: 5 };
+export const PERK_VALUE = { toughHp: 5, pocketCoins: 4, quickTurns: 2, restHeal: 5 };
 
 /** Spare die: unlock it once with tokens, then buy it at the forge, once per run. */
 export const SPARE = { cost: 6, price: 10, faces: [1, 2, 3, 4], maxDice: 4 };

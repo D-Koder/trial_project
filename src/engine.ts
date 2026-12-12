@@ -186,7 +186,11 @@ export interface Fight {
   plays: number;
   log: string[];
   faces?: number[][]; // dice faces for this fight (Forge Tyrant can lower them)
+  events?: FightEvent[]; // what the enemy's ability did at the start of this turn, for the UI to animate
 }
+
+/** Something an enemy ability did at the start of a turn. */
+export type FightEvent = { k: "lock"; die: number } | { k: "scorch"; die: number; from: number };
 
 export function createFight(run: Run, rng: Rng): Fight {
   const e = enemyFor(run);
@@ -222,14 +226,18 @@ export function say(f: Fight, m: string) {
   f.log = f.log.slice(0, 2);
 }
 
-/** Hand size this turn: Quick hands draws one extra on the first turn of a fight. */
-export const handSize = (run: Run, f: Fight) =>
-  hasPerk(run, "quick") && f.e.turn === 0 ? PERK_VALUE.quickHand : CONFIG.hand;
+/** Quick hands is on for the first 2 turns of each fight. */
+const quickNow = (run: Run, f: Fight) => hasPerk(run, "quick") && f.e.turn < PERK_VALUE.quickTurns;
+/** Hand size this turn: Quick hands draws one extra on the first 2 turns of a fight. */
+export const handSize = (run: Run, f: Fight) => CONFIG.hand + (quickNow(run, f) ? 1 : 0);
+/** Plays this turn: Quick hands+ gives one extra on the first 2 turns of a fight. */
+export const playsFor = (run: Run, f: Fight) => CONFIG.plays + (quickNow(run, f) && hasPerk(run, "quickplus") ? 1 : 0);
 
 /** Roll dice, lock one on the boss, and draw back up to a full hand. */
 export function startTurn(run: Run, f: Fight, rng: Rng) {
   f.block = 0;
-  f.plays = CONFIG.plays;
+  f.plays = playsFor(run, f);
+  f.events = [];
   if (tyrantTurn(f)) scorch(run, f);
   f.dice = run.dice.map((_, k) => ({ v: rollFace(facesOf(run, f, k), rng), slot: "atk" as const, lock: false }));
   if (quenchTurn(f)) {
@@ -244,6 +252,7 @@ export function startTurn(run: Run, f: Fight, rng: Rng) {
   if (f.e.lock) {
     const i = Math.floor(rng() * f.dice.length);
     f.dice[i].lock = true;
+    f.events.push({ k: "lock", die: i });
     say(f, `${f.e.name} locks die ${i + 1}. Cards can't change it.`);
   }
   drawCards(f, handSize(run, f) - f.hand.length, rng);
@@ -260,6 +269,7 @@ function scorch(run: Run, f: Fight) {
   if (!f.faces) f.faces = run.dice.map((fc) => [...fc]);
   f.faces[k][j] = to;
   f.e.scorch = (f.e.scorch ?? 0) + 1;
+  (f.events ??= []).push({ k: "scorch", die: k, from: tops[k] });
   say(f, `${f.e.name} scorches die ${k + 1}: its ${tops[k]} face is now ${to} for this fight.`);
 }
 

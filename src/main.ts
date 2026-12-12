@@ -8,7 +8,7 @@ import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
-  resolveTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
+  resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
@@ -123,6 +123,7 @@ function turn() {
   startTurn(run, f, rng);
   rolled = true;
   render();
+  void bossFx();
 }
 
 function wear(id: SkinId) {
@@ -395,11 +396,73 @@ async function endTurn() {
     }
   }
 
-  // 5. Next turn.
+  // 5. Crucible Toad swallows a card: it flies from your hand into the enemy.
+  if (swallowTurn(f) && f.hand.length) {
+    await swallowFx(f.hand.length - 1);
+    if (gone()) return;
+  }
+
+  // 6. Next turn.
   busy = false;
   nextTurn(run, f, rng);
   rolled = true;
   render();
+  void bossFx();
+}
+
+/** The rightmost card in your hand flies into the enemy and gets gulped down. */
+async function swallowFx(i: number) {
+  const card = app.querySelector<HTMLElement>(`[data-card="${i}"]`);
+  const foe = app.querySelector<HTMLElement>("#foe");
+  const name = cardName(f.hand[i]);
+  sfx("down");
+  float(`Swallowed ${name}`, "boss");
+  if (!card || !foe || reducedMotion()) {
+    await wait(700);
+    return;
+  }
+  const a = card.getBoundingClientRect();
+  const b = foe.getBoundingClientRect();
+  const ghost = card.cloneNode(true) as HTMLElement;
+  ghost.classList.add("eaten");
+  Object.assign(ghost.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
+  ghost.style.setProperty("--dx", `${b.left + b.width / 2 - (a.left + a.width / 2)}px`);
+  ghost.style.setProperty("--dy", `${b.top + b.height / 2 - (a.top + a.height / 2)}px`);
+  card.style.visibility = "hidden";
+  document.body.appendChild(ghost);
+  await wait(560);
+  pulse(foe, "gulp");
+  sfx("slam");
+  buzz(40);
+  await wait(320);
+  ghost.remove();
+}
+
+/** Boss effects at the start of a turn, played once the dice have landed. */
+async function bossFx() {
+  const evs = f.events ?? [];
+  if (!evs.length) return;
+  f.events = [];
+  const fx = f;
+  await wait(150);
+  await settle();
+  if (f !== fx || screen !== "fight") return;
+  pulse(app.querySelector("#foe"), "bossglow");
+  for (const ev of evs) {
+    const el = dieEl(ev.die);
+    if (ev.k === "lock") {
+      pulse(el, "lockin");
+      sfx("slam");
+      float(`Die ${ev.die + 1} locked`, "boss");
+    } else {
+      pulse(el, "scorch");
+      sfx("hit");
+      buzz(60);
+      float(`Scorched ${ev.from} \u2192 1`, "boss");
+    }
+    await wait(650);
+    if (f !== fx || screen !== "fight") return;
+  }
 }
 
 /** Damage that got through: red number, screen shake, red edges and a buzz. */
@@ -500,7 +563,7 @@ function askConfirm(title: string, text: string, yes: string, onYes: () => void)
 
 function buyUnlock(id: UnlockId) {
   const cost = id === "spare" ? SPARE.cost : PERKS[id].cost;
-  if (has(id)) return;
+  if (has(id) || needsFirst(id)) return;
   if (tokens < cost) {
     unlockMsg = `You need ${plural(cost, "run token")} for that.`;
     return render();
@@ -533,8 +596,11 @@ function buyBenchSlot() {
   );
 }
 
+/** Quick hands+ builds on Quick hands, so it needs that first. */
+const needsFirst = (id: UnlockId) => id === "quickplus" && !has("quick");
+
 function doUnlock(id: UnlockId, cost: number) {
-  if (has(id) || tokens < cost) return;
+  if (has(id) || tokens < cost || needsFirst(id)) return;
   tokens -= cost;
   unlocks = [...unlocks, id];
   store.set("csd_tokens", tokens);
@@ -547,7 +613,9 @@ function doUnlock(id: UnlockId, cost: number) {
 
 function unlockTile(id: UnlockId, name: string, text: string, cost: number) {
   const own = has(id);
-  return `<div class="utile ${own ? "own" : ""}"><b>${name}</b><span class="small">${text}</span><button class="deckbtn" data-unlock="${id}" ${own || tokens < cost ? "disabled" : ""}>${own ? "Unlocked" : plural(cost, "token")}</button></div>`;
+  const locked = needsFirst(id);
+  const label = own ? "Unlocked" : locked ? "Get Quick hands first" : plural(cost, "token");
+  return `<div class="utile ${own ? "own" : ""}"><b>${name}</b><span class="small">${text}</span><button class="deckbtn" data-unlock="${id}" ${own || locked || tokens < cost ? "disabled" : ""}>${label}</button></div>`;
 }
 
 function unlocksHTML() {
@@ -564,7 +632,7 @@ function unlocksHTML() {
 
 /** True when there's an unlock you don't own yet and have enough tokens for. */
 const canAffordUnlock = () =>
-  (Object.keys(PERKS) as PerkId[]).some((id) => !has(id) && tokens >= PERKS[id].cost) || (!has("spare") && tokens >= SPARE.cost) ||
+  (Object.keys(PERKS) as PerkId[]).some((id) => !has(id) && !needsFirst(id) && tokens >= PERKS[id].cost) || (!has("spare") && tokens >= SPARE.cost) ||
   (benchSlots < BENCH_SLOT.max && tokens >= benchSlotCost(benchSlots));
 
 function perkPanel() {
@@ -894,7 +962,7 @@ function fightHTML() {
     : "";
   return `
   <div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div>
-  <div class="row small" style="margin-top:-6px"><span>Fight ${run.fight + 1} of ${ENEMIES.length}</span><button class="deckbtn" id="deck">Deck (${run.deck.length})</button></div>
+  <div class="row small" style="margin-top:-6px"><span>Fight ${run.fight + 1} of ${ENEMIES.length} · <b class="turnno">Turn ${f.e.turn + 1}</b></span><button class="deckbtn" id="deck">Deck (${run.deck.length})</button></div>
   ${showDeck ? deckHTML() : ""}
   <div class="panel${poisonFx ? " toxic" : ""}" id="foe">
     <div class="row"><span class="name ${nameCls(e)}">${e.name}${isElite(run) ? " " + eliteTag : ""}</span><span class="intent ${kind}">Next: ${kind === "atk" ? "Attack" : "Guard"} ${amt}</span></div>

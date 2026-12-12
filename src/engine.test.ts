@@ -274,17 +274,29 @@ describe("token unlocks", () => {
     expect(hasPerk(run, "rest")).toBe(true);
   });
 
-  it("Quick hands draws 4 on the first turn of a fight only", () => {
+  it("Quick hands draws 1 extra card on the first 2 turns of a fight; Quick hands+ adds a play", () => {
+    for (const [owned, plays] of [[["quick"], 2], [["quick", "quickplus"], 3]] as const) {
+      const run = createRun(seeded(2));
+      applyPerks(run, [...owned], seeded(2));
+      const f = createFight(run, seeded(2));
+      const got: number[][] = [];
+      for (let t = 0; t < 3; t++) {
+        f.e.turn = t;
+        f.discard.push(...f.hand);
+        f.hand = [];
+        startTurn(run, f, seeded(2 + t));
+        got.push([f.hand.length, f.plays]);
+      }
+      expect(got).toEqual([[4, plays], [4, plays], [3, 2]]);
+    }
+  });
+
+  it("Quick hands+ does nothing without Quick hands", () => {
     const run = createRun(seeded(2));
-    applyPerks(run, ["quick"], seeded(2));
+    applyPerks(run, ["quickplus"], seeded(2));
     const f = createFight(run, seeded(2));
     startTurn(run, f, seeded(2));
-    expect(f.hand.length).toBe(4);
-    f.e.turn = 1;
-    f.discard.push(...f.hand);
-    f.hand = [];
-    startTurn(run, f, seeded(2));
-    expect(f.hand.length).toBe(3);
+    expect([f.hand.length, f.plays]).toEqual([3, 2]);
   });
 
   it("Rest stop heals 5 at the forge, never past max HP", () => {
@@ -422,7 +434,10 @@ describe("enemy line-up and abilities", () => {
   it("Forge Tyrant turns your best die's highest face into a 1 every 2nd turn, this fight only", () => {
     const { run, f } = fightWith(BOSSES.find((e) => e.ability === "tyrant")!);
     st(run, f, seeded(1));
-    for (let t = 0; t < 6; t++) nextTurn(run, f, seeded(t + 2));
+    for (let t = 0; t < 5; t++) nextTurn(run, f, seeded(t + 2));
+    expect(f.events).toEqual([{ k: "scorch", die: expect.any(Number), from: expect.any(Number) }]);
+    nextTurn(run, f, seeded(7));
+    expect(f.events).toEqual([]);
     expect(f.e.scorch).toBe(3); // turns 2, 4 and 6
     expect(f.faces!.flat().filter((v) => v === 1).length).toBe(3 + 3);
     expect(run.dice.flat()).toEqual([1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6]);

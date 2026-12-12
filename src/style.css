@@ -168,3 +168,17 @@ ul.perks li{margin:2px 0}
 .die .mark.chain{background:#5a4a3a;color:#f2e6d0}
 .die .mark.q{background:#2d6f8f;color:#fff;left:auto;right:8px}
 .die.chained{outline:2px dashed #b89a6a;outline-offset:2px}
+/* Turn number, enemy abilities: Crucible Toad swallowing a card, boss lock and scorch */
+.turnno{color:var(--ember)}
+.float.boss{color:#ffb27a;top:34%;font-size:26px;white-space:nowrap}
+.card.eaten{position:fixed;margin:0;z-index:30;pointer-events:none;animation:eaten .56s cubic-bezier(.5,0,.8,.4) forwards}
+@keyframes eaten{0%{transform:none}25%{transform:translateY(-14px) rotate(-6deg) scale(1.05)}100%{transform:translate(var(--dx),var(--dy)) rotate(30deg) scale(.15);opacity:.2}}
+.gulp{animation:gulp .32s ease-out}
+@keyframes gulp{0%{transform:scale(1)}35%{transform:scale(1.06,.9)}70%{transform:scale(.97,1.04)}100%{transform:none}}
+.bossglow{animation:bossglow .7s ease-out}
+@keyframes bossglow{0%{box-shadow:0 0 0 0 #ff7a3acc}100%{box-shadow:0 0 0 16px #ff7a3a00}}
+.die.lockin{animation:lockin .5s ease-out}
+@keyframes lockin{0%{transform:translateY(-10px) scale(1.1);box-shadow:0 0 0 0 #b2412bcc}60%{transform:scale(.94)}100%{transform:none;box-shadow:0 0 0 14px #b2412b00}}
+.die.scorch{animation:scorch .65s ease-out}
+@keyframes scorch{0%{filter:none;transform:none}20%{filter:brightness(1.6) sepia(1) saturate(4) hue-rotate(-20deg);transform:rotate(-6deg) scale(1.08)}50%{transform:rotate(5deg)}100%{filter:none;transform:none}}
+@media(prefers-reduced-motion:reduce){.card.eaten,.gulp,.bossglow,.die.lockin,.die.scorch{animation:none}}

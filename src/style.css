@@ -114,3 +114,14 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .hurtflash{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle,transparent 45%,#ff2a1a55);animation:fade .45s forwards;z-index:50}
 @keyframes fade{to{opacity:0}}
 @media(prefers-reduced-motion:reduce){.die.rolling,.die.land,.die.pop,.jolt,.hurtshake{animation:none}.hurtflash{display:none}}
+.die.spin{animation:spin .34s ease-in-out}
+@keyframes spin{0%{transform:perspective(400px) rotateY(0)}50%{transform:perspective(400px) rotateY(90deg) scale(1.05)}100%{transform:perspective(400px) rotateY(0)}}
+.die.bumpup{animation:bumpup .28s ease-out}
+@keyframes bumpup{0%{transform:none}40%{transform:translateY(-14px) scale(1.06)}100%{transform:none}}
+.die.bumpdown{animation:bumpdown .28s ease-out}
+@keyframes bumpdown{0%{transform:none}40%{transform:translateY(10px) scale(.94)}100%{transform:none}}
+.die.slam{animation:slam .3s cubic-bezier(.3,1.6,.5,1)}
+@keyframes slam{0%{transform:translateY(-22px) scale(1.15)}45%{transform:translateY(3px) scale(.92)}100%{transform:none}}
+.die.glow{animation:glow .45s ease-out}
+@keyframes glow{0%{box-shadow:0 0 0 0 #7fb7e6cc,inset 0 -6px 0 var(--boneSh)}100%{box-shadow:0 0 0 16px #7fb7e600,inset 0 -6px 0 var(--boneSh)}}
+@media(prefers-reduced-motion:reduce){.die.spin,.die.bumpup,.die.bumpdown,.die.slam,.die.glow{animation:none}}

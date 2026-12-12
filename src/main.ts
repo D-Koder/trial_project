@@ -195,9 +195,8 @@ function tapDie(k: number) {
     say(f, `Copy: die ${m.target + 1} is now ${d.v}`);
     const changed = m.target;
     mode = null;
-    sfx("card");
     render();
-    pulse(dieEl(changed), "pop");
+    faceFx("copy", changed);
     return;
   }
   if (m.id === "reroll") {
@@ -231,7 +230,6 @@ function tapDie(k: number) {
   useCard(f, m.card);
   say(f, `${m.name}: die ${k + 1} ${before} → ${d.v}`);
   mode = null;
-  sfx("card");
   if (hpBefore > run.hp) buzz(40);
   if (run.hp <= 0) {
     run.hp = 0;
@@ -239,8 +237,7 @@ function tapDie(k: number) {
     sfx("lose");
   }
   render();
-  if (m.id === "echo") rollDice([k]);
-  else pulse(dieEl(k), "pop");
+  if (screen === "fight") faceFx(m.id, k, d.v - before);
 }
 
 function endTurn() {
@@ -359,6 +356,31 @@ const dieEl = (k: number) => app.querySelector<HTMLElement>(`[data-die="${k}"]`)
 function rollDice(ks: number[]) {
   const els = ks.map(dieEl).filter((e): e is HTMLElement => !!e);
   tumble(els, (v) => PIPS[v], ks.map((k) => f.dice[k].v));
+}
+
+/** Each card that changes a die gets its own animation and sound. */
+function faceFx(card: CardId, k: number, change = 0) {
+  const el = dieEl(k);
+  switch (card) {
+    case "flip":
+    case "copy":
+      sfx("flip");
+      return pulse(el, "spin");
+    case "hammer":
+      sfx("slam");
+      buzz(50);
+      return pulse(el, "slam");
+    case "shield":
+      sfx("guard");
+      return pulse(el, "glow");
+    case "echo":
+      sfx("roll");
+      return rollDice([k]);
+    default:
+      // Nudge Up, Nudge Down, Hone, Pebble: bump in the direction the face moved.
+      sfx(change < 0 ? "down" : "up");
+      return pulse(el, change < 0 ? "bumpdown" : "bumpup");
+  }
 }
 
 function hint() {

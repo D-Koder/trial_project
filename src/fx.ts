@@ -1,6 +1,8 @@
 // Game feel: short synth sounds, phone buzz and dice tumbling. No rules here.
 
-export type Sound = "roll" | "card" | "hit" | "hurt" | "block" | "coin" | "win" | "lose" | "poison" | "tap";
+export type Sound =
+  | "roll" | "card" | "hit" | "hurt" | "block" | "coin" | "win" | "lose" | "poison" | "tap"
+  | "flip" | "up" | "down" | "slam" | "guard";
 
 const MUTE_KEY = "csd_mute";
 let muted = false;
@@ -78,6 +80,26 @@ export function sfx(name: Sound) {
       break;
     case "card":
       tone(a, 520, 880, 0.08, "triangle", 0.18);
+      break;
+    case "flip":
+      noise(a, 0.09, 0.22, 0, 2500);
+      tone(a, 400, 1100, 0.12, "triangle", 0.16);
+      break;
+    case "up":
+      tone(a, 520, 780, 0.07, "square", 0.09);
+      tone(a, 780, 1040, 0.08, "square", 0.08, 0.06);
+      break;
+    case "down":
+      tone(a, 780, 520, 0.07, "square", 0.09);
+      tone(a, 520, 350, 0.08, "square", 0.08, 0.06);
+      break;
+    case "slam":
+      tone(a, 140, 40, 0.25, "square", 0.22);
+      noise(a, 0.15, 0.4, 0, 200);
+      break;
+    case "guard":
+      tone(a, 600, 900, 0.18, "sine", 0.16);
+      tone(a, 900, 1350, 0.2, "sine", 0.08, 0.05);
       break;
     case "tap":
       tone(a, 700, 700, 0.04, "sine", 0.1);

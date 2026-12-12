@@ -4,6 +4,7 @@ import {
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
+  applyPerk, restAtForge, buySpareDie, startTurn, maxHp,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -231,5 +232,71 @@ describe("Pebble filler card", () => {
       expect(rewardOffers(run, rng).some((o) => String(o).startsWith("pebble"))).toBe(false);
       expect(JSON.stringify(makeShop(run, rng))).not.toContain("pebble");
     }
+  });
+});
+
+describe("token unlocks", () => {
+  it("each starting perk applies once, when fight 1 starts", () => {
+    const tough = createRun(seeded(1));
+    tough.perk = "tough";
+    applyPerk(tough, seeded(1));
+    applyPerk(tough, seeded(1));
+    expect([tough.hp, maxHp(tough)]).toEqual([45, 45]);
+
+    const pocket = createRun(seeded(1));
+    pocket.perk = "pocket";
+    applyPerk(pocket, seeded(1));
+    expect(pocket.coins).toBe(4);
+
+    const sharp = createRun(seeded(1));
+    sharp.perk = "sharp";
+    applyPerk(sharp, seeded(1));
+    expect(sharp.deck.filter((c) => c.endsWith("+")).length).toBe(1);
+
+    const lucky = createRun(seeded(1));
+    lucky.perk = "lucky";
+    applyPerk(lucky, seeded(1));
+    expect(lucky.dice[0]).toEqual([6, 2, 3, 4, 5, 6]);
+    expect(lucky.dice[1]).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("Quick hands draws 4 on the first turn of a fight only", () => {
+    const run = createRun(seeded(2));
+    run.perk = "quick";
+    applyPerk(run, seeded(2));
+    const f = createFight(run, seeded(2));
+    startTurn(run, f, seeded(2));
+    expect(f.hand.length).toBe(4);
+    f.e.turn = 1;
+    f.discard.push(...f.hand);
+    f.hand = [];
+    startTurn(run, f, seeded(2));
+    expect(f.hand.length).toBe(3);
+  });
+
+  it("Rest stop heals 5 at the forge, never past max HP", () => {
+    const run = createRun(seeded(3));
+    run.perk = "rest";
+    applyPerk(run, seeded(3));
+    run.hp = 30;
+    expect(restAtForge(run)).toBe(5);
+    run.hp = 38;
+    expect(restAtForge(run)).toBe(2);
+    expect(run.hp).toBe(40);
+  });
+
+  it("the spare die costs 10 coins, rolls 1 to 4 and can be bought once", () => {
+    const run = createRun(seeded(4));
+    run.coins = 9;
+    expect(buySpareDie(run).ok).toBe(false);
+    run.coins = 25;
+    expect(buySpareDie(run).ok).toBe(true);
+    expect(run.coins).toBe(15);
+    expect(run.dice.at(-1)).toEqual([1, 2, 3, 4]);
+    expect(buySpareDie(run).ok).toBe(false);
+    const f = createFight(run, seeded(4));
+    startTurn(run, f, seeded(4));
+    expect(f.dice.length).toBe(4);
+    expect(f.dice[3].v).toBeLessThanOrEqual(4);
   });
 });

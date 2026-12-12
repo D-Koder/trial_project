@@ -1,8 +1,8 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
-  CARDS, CONFIG, COINS, ELITE, ENEMIES, FORGE_AFTER, LIMITS, PRICE, REWARDS, SHOP, SKIN_BONUS,
-  SKIN_SPECIAL, SKINS, STARTER,
-  type CardId, type DeckCard, type Enemy, type Move, type SkinId,
+  CARDS, CONFIG, COINS, ELITE, ENEMIES, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, STARTER,
+  type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
 export type Rng = () => number;
@@ -57,7 +57,12 @@ export interface Run {
   drops: number; // cards removed this run
   faceDrops: number; // dice faces removed this run
   tokenGiven: boolean;
+  maxHp?: number; // missing in older saves: CONFIG.hp
+  perk?: PerkId | null; // starting perk picked for this run
+  perkSet?: boolean; // true once the perk has been applied (fight 1 started)
 }
+
+export const maxHp = (run: Run) => run.maxHp ?? CONFIG.hp;
 
 export function createRun(rng: Rng): Run {
   return {
@@ -173,17 +178,21 @@ export function say(f: Fight, m: string) {
   f.log = f.log.slice(0, 2);
 }
 
+/** Hand size this turn: Quick hands draws one extra on the first turn of a fight. */
+export const handSize = (run: Run, f: Fight) =>
+  run.perk === "quick" && run.perkSet && f.e.turn === 0 ? PERK_VALUE.quickHand : CONFIG.hand;
+
 /** Roll dice, lock one on the boss, and draw back up to a full hand. */
 export function startTurn(run: Run, f: Fight, rng: Rng) {
   f.block = 0;
   f.plays = CONFIG.plays;
   f.dice = run.dice.map((faces) => ({ v: rollFace(faces, rng), slot: "atk", lock: false }));
   if (f.e.lock) {
-    const i = Math.floor(rng() * CONFIG.dice);
+    const i = Math.floor(rng() * f.dice.length);
     f.dice[i].lock = true;
     say(f, `${f.e.name} locks die ${i + 1}. Cards can't change it.`);
   }
-  drawCards(f, CONFIG.hand - f.hand.length, rng);
+  drawCards(f, handSize(run, f) - f.hand.length, rng);
 }
 
 /** Draw n cards, shuffling the discard back in when the draw pile runs out. Returns what was drawn. */
@@ -298,7 +307,7 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
     return res;
   }
   if (run.skin === "healing" && perfect) {
-    res.healed = Math.max(0, Math.min(SKIN_BONUS.overshieldHeal, CONFIG.hp - run.hp));
+    res.healed = Math.max(0, Math.min(SKIN_BONUS.overshieldHeal, maxHp(run) - run.hp));
     if (res.healed > 0) {
       run.hp += res.healed;
       lines.push(`Perfect block! You heal ${res.healed}.`);
@@ -431,4 +440,55 @@ export function claimToken(run: Run): boolean {
   if (run.tokenGiven) return false;
   run.tokenGiven = true;
   return true;
+}
+
+// ---------- Token unlocks ----------
+
+/** Apply the starting perk once, when fight 1 starts. Returns a line to show, or "". */
+export function applyPerk(run: Run, rng: Rng): string {
+  if (run.perkSet) return "";
+  run.perkSet = true;
+  switch (run.perk) {
+    case "tough":
+      run.maxHp = maxHp(run) + PERK_VALUE.toughHp;
+      run.hp += PERK_VALUE.toughHp;
+      return `Tough: you start with ${run.maxHp} HP.`;
+    case "pocket":
+      run.coins += PERK_VALUE.pocketCoins;
+      return `Pocket money: you start with ${run.coins} coins.`;
+    case "sharp": {
+      const plain = run.deck.map((id, i) => [id, i] as const).filter(([id]) => !isUp(id));
+      if (!plain.length) return "";
+      const [id, i] = plain[Math.floor(rng() * plain.length)];
+      run.deck[i] = upgraded(id);
+      return `Sharp start: ${cardName(id)} is now ${cardName(upgraded(id))}.`;
+    }
+    case "lucky": {
+      const j = run.dice[0].indexOf(1);
+      if (j < 0) return "";
+      run.dice[0][j] = 6;
+      return "Lucky face: die 1 has a 6 where its 1 was.";
+    }
+    default:
+      return "";
+  }
+}
+
+/** Rest stop heals when you reach the forge. Returns the HP healed. */
+export function restAtForge(run: Run): number {
+  if (run.perk !== "rest" || !run.perkSet) return 0;
+  const healed = Math.max(0, Math.min(PERK_VALUE.restHeal, maxHp(run) - run.hp));
+  run.hp += healed;
+  return healed;
+}
+
+export const canBuySpare = (run: Run) => run.dice.length < SPARE.maxDice;
+
+/** Buy the spare die at the forge (once per run). */
+export function buySpareDie(run: Run): ForgeResult {
+  if (!canBuySpare(run)) return { ok: false, msg: "You already have the spare die." };
+  const err = spend(run, SPARE.price);
+  if (err) return err;
+  run.dice.push([...SPARE.faces]);
+  return { ok: true, msg: `Spare die added. It rolls ${SPARE.faces.join(", ")}.` };
 }

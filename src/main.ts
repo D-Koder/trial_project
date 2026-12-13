@@ -1,12 +1,12 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN,
+  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
-  cardText, cardUpPrice, claimToken, splitDie, throwDie, smeltDice, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  cardText, cardUpPrice, claimToken, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
@@ -391,7 +391,7 @@ async function endTurn() {
   render();
   await wait(250);
   if (gone()) return;
-  const atkDice = Array.from(app.querySelectorAll(".die.atk"));
+  const atkDice = Array.from(app.querySelectorAll(".die.atk:not(.out)"));
   if (atkDice.length) {
     atkDice.forEach((el) => pulse(el, "lunge"));
     sfx("swing");
@@ -411,6 +411,12 @@ async function endTurn() {
   } else if (swung) {
     float("Blocked");
     sfx("block");
+  }
+  if (res.charged && !res.enemyDead) {
+    setTimeout(() => {
+      float(f.charge! >= METEOR.need ? "Meteor ready!" : `+${res.charged} charge`, "charge");
+      pulse(app.querySelector("#meteorbox"), "mcharge");
+    }, 200);
   }
   if (res.enemyDead) {
     render();
@@ -944,6 +950,95 @@ function splitFx(k: number) {
 }
 
 /** Throw: a copy of the die arcs into the enemy, spinning, then the enemy jolts and the damage pops up. */
+/** Call meteor: the dice smash together into a fireball that crashes into the enemy. */
+async function meteorTap() {
+  if (busy || !meteorReady(run, f)) return;
+  mode = null;
+  const els = f.dice.map((d, k) => (d.out ? null : dieEl(k))).filter((e): e is HTMLElement => !!e);
+  const rects = els.map((e) => e.getBoundingClientRect());
+  const fx = f;
+  const r = callMeteor(run, f);
+  if (!r) return;
+  busy = true;
+  app.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  f.log = [`Meteor! Your dice smash into ${f.e.name} for ${r.dmg}${r.raw > r.dmg ? ` (block soaks ${r.raw - r.dmg})` : ""}.`];
+  await meteorFx(els, rects, r.dmg);
+  if (f !== fx || screen !== "fight") return;
+  busy = false;
+  if (r.dead) {
+    render();
+    winFight();
+    return;
+  }
+  render();
+  await wait(250);
+  if (f !== fx || screen !== "fight") return;
+  void endTurn();
+}
+
+async function meteorFx(els: HTMLElement[], rects: DOMRect[], dmg: number) {
+  const foe = app.querySelector<HTMLElement>("#foe");
+  sfx("slam");
+  const still = reducedMotion() || !foe || !els.length || typeof els[0].animate !== "function";
+  if (!still) {
+    // 1. The dice slide together and glow.
+    const cx = rects.reduce((n, a) => n + a.left + a.width / 2, 0) / rects.length;
+    const cy = rects.reduce((n, a) => n + a.top + a.height / 2, 0) / rects.length;
+    const ghosts = els.map((el, i) => {
+      const a = rects[i];
+      const g = el.cloneNode(true) as HTMLElement;
+      g.removeAttribute("data-die");
+      g.classList.add("metghost");
+      Object.assign(g.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
+      document.body.appendChild(g);
+      el.style.visibility = "hidden";
+      g.animate(
+        [
+          { transform: "none", filter: "none" },
+          { transform: `translate(${cx - (a.left + a.width / 2)}px,${cy - (a.top + a.height / 2)}px) rotate(${i % 2 ? -200 : 200}deg) scale(.45)`, filter: "brightness(1.8) sepia(1) saturate(4) hue-rotate(-20deg)" },
+        ],
+        { duration: 420, easing: "cubic-bezier(.5,0,.8,.6)", fill: "forwards" },
+      );
+      return g;
+    });
+    sfx("swing");
+    await wait(420);
+    ghosts.forEach((g) => g.remove());
+    // 2. A fireball forms where they met, swells, then streaks into the enemy.
+    const b = foe.getBoundingClientRect();
+    const ball = document.createElement("div");
+    ball.className = "meteorball";
+    Object.assign(ball.style, { left: `${cx}px`, top: `${cy}px` });
+    document.body.appendChild(ball);
+    ball.animate([{ transform: "scale(.3)" }, { transform: "scale(1.35)" }, { transform: "scale(1.1)" }], { duration: 260, easing: "ease-out", fill: "forwards" });
+    buzz(30);
+    await wait(260);
+    ball.animate(
+      [
+        { transform: "scale(1.1) rotate(0deg)" },
+        { transform: `translate(${(b.left + b.width / 2 - cx) * 0.3}px,${b.top + b.height / 2 - cy - 70}px) scale(1.4) rotate(160deg)`, offset: 0.35 },
+        { transform: `translate(${b.left + b.width / 2 - cx}px,${b.top + b.height / 2 - cy}px) scale(1.8) rotate(360deg)` },
+      ],
+      { duration: 380, easing: "cubic-bezier(.55,0,.9,.55)", fill: "forwards" },
+    );
+    await wait(380);
+    ball.remove();
+    // 3. Impact: flash, shake, and a big number.
+    const flash = document.createElement("div");
+    flash.className = "metflash";
+    document.body.appendChild(flash);
+    setTimeout(() => flash.remove(), 560);
+    pulse(app, "hurtshake");
+  }
+  if (still) render(); // show the dice as smashed into the meteor
+  if (!app.querySelector("#foe")) return;
+  float(dmg ? `-${dmg}` : "Blocked", "meteor");
+  sfx(dmg ? "hit" : "block");
+  buzz([70, 40, 120]);
+  pulse(app.querySelector("#foe"), "jolt");
+  await wait(still ? 500 : 650);
+}
+
 async function throwFx(dmg: number, ghost?: HTMLElement, from?: DOMRect) {
   const foe = app.querySelector<HTMLElement>("#foe");
   sfx("swing");
@@ -1030,8 +1125,8 @@ function dieHTML(d: Fight["dice"][number], k: number) {
   const quenched = d.q && d.v === 6;
   // Faces the Forge Tyrant turned into a 1 this fight, shown as e.g. "6→1".
   const burnt = src < 0 ? [] : (f.faces?.[src] ?? []).map((v, j) => (v !== run.dice[src]?.[j] ? run.dice[src][j] : 0)).filter(Boolean);
-  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${burnt.length ? ", scorched" : ""}, ${d.out ? "thrown" : d.slot === "atk" ? "attack" : "guard"}${d.half ? ", split off" : ""}${d.molten ? `, molten${d.v > 6 && d.slot === "atk" ? `, adds ${Math.min(BURN.perDie, d.v - 6)} Burn` : ""}` : ""}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
-  const tag = d.out ? "THROWN" : d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
+  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${burnt.length ? ", scorched" : ""}, ${d.met ? "in the meteor" : d.out ? "thrown" : d.slot === "atk" ? "attack" : "guard"}${d.half ? ", split off" : ""}${d.molten ? `, molten${d.v > 6 && d.slot === "atk" ? `, adds ${Math.min(BURN.perDie, d.v - 6)} Burn` : ""}` : ""}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
+  const tag = d.met ? "METEOR" : d.out ? "THROWN" : d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
   return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${d.half ? '<span class="mark half">SPLIT</span>' : ""}${d.molten ? `<span class="mark molten">${d.v > 6 && d.slot === "atk" && !d.out ? `+${Math.min(BURN.perDie, d.v - 6)} BURN` : "MOLTEN"}</span>` : ""}${quenched ? '<span class="mark q">=4</span>' : ""}${burnt.length ? `<span class="mark burnt">${burnt.join(",")}\u21921</span>` : ""}<span class="tag">${tag}</span></button>`;
 }
 
@@ -1191,9 +1286,22 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Before each fight you can swap your skin and leave cards out of your deck. You need at least 8 cards and can leave out only 1. Cards you leave out stay yours. You can own at most 2 copies of any card.</li>
   <li>Fights 3, 4 and 5 can be elite, at most 2 a run. You see the Elite tag before the fight. Elites have about a quarter more HP and each move is 1 stronger, but give 4 extra coins and offer upgraded cards.</li>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
+  <li>The Meteor skin charges from 6s on your Attack dice (a molten 12 counts as two). At 4 charge, Call meteor: all your dice hit for triple, minus the enemy's block. You get no Guard that turn, and your dice come back over the next 2 turns: 1, then 2, then all. Charge resets each fight.</li>
   <li>Smelt melts two dice into one molten die, which can go past 6. A molten die on Attack adds 1 Burn for each point over 6. Burn hits the enemy at each End turn, ignores block, then drops by 1.</li>
   <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
 </ul><button class="deckbtn" id="tutor" style="margin-top:8px">Play the tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
+
+/** Meteor skin: the charge meter, rebuild note and the Call meteor button. */
+function meteorHTML() {
+  const c = f.charge ?? 0;
+  const ready = meteorReady(run, f) && !busy;
+  const pips = Array.from({ length: METEOR.need }, (_, i) => `<i class="mpip${i < c ? " on" : ""}"></i>`).join("");
+  const rebuild = f.back ? `<p class="small" style="margin:6px 0 0">Your dice are rebuilding: ${f.back} of ${run.dice.length} back this turn.</p>` : "";
+  const body = ready
+    ? `<button class="btn met" id="meteor">Call meteor · ${meteorRaw(f)} damage</button><p class="small" style="margin:6px 0 0">All your dice hit for triple${f.e.block ? `, minus the enemy's ${f.e.block} block` : ""}. No Guard this turn, and your dice come back over 2 turns.</p>`
+    : `<p class="small" style="margin:6px 0 0">Each 6 on Attack adds 1 charge. At ${METEOR.need}, call a meteor: all your dice hit for triple.</p>`;
+  return `<div class="meteor${ready ? " ready" : ""}" id="meteorbox"><div class="row"><span class="small"><b class="mname">Meteor</b> charge</span><span class="mpips" aria-label="Meteor charge ${c} of ${METEOR.need}">${pips}<b class="small">${c}/${METEOR.need}</b></span></div>${rebuild}${body}</div>`;
+}
 
 function fightHTML() {
   const e = f.e;
@@ -1216,7 +1324,7 @@ function fightHTML() {
   <div class="totals">
     <div class="tot a"><span class="small">Attack</span><b>${A.t}</b><span class="small">${A.bonus ? `includes +${A.bonus} match bonus` : "match faces for a bonus"}${burnFor(f.dice) ? ` · +${burnFor(f.dice)} Burn` : ""}</span></div>
     <div class="tot g"><span class="small">Guard</span><b>${guardTotal(f.dice, run.skin)}</b><span class="small">${f.dice.some((d) => d.dbl && d.slot === "grd") ? "includes a doubled die" : "blocks enemy damage"}</span></div>
-  </div>${run.skin !== "bone" ? `<p class="small skinline"><b>${SKINS[run.skin].n} skin:</b> ${SKINS[run.skin].b}</p>` : ""}
+  </div>${run.skin === "meteor" ? meteorHTML() : run.skin !== "bone" ? `<p class="small skinline"><b>${SKINS[run.skin].n} skin:</b> ${SKINS[run.skin].b}</p>` : ""}
   <div class="hint">${hint()}${mode?.used ? ' <button class="btn ghost" id="done" style="width:auto;padding:8px 14px;font-size:14px;min-height:36px">Done</button>' : ""}</div>
   <div class="row small"><span>Hand</span><span>Plays left: ${f.plays}</span></div>
   <div class="hand">${f.hand
@@ -1386,6 +1494,7 @@ function draw() {
   on("[data-die]", (b) => tapDie(Number(b.dataset.die)));
   on("[data-card]", (b) => tapCard(Number(b.dataset.card)));
   on("#end", endTurn);
+  on("#meteor", () => void meteorTap());
   if (poisonFx) app.insertAdjacentHTML("beforeend", `<div class="toxpop" role="status">-${poisonFx} HP<span>Toxic poison</span></div>`);
   if (busy) app.querySelectorAll("button").forEach((b) => (b.disabled = true));
   on("#deck2", () => {

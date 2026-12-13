@@ -232,3 +232,22 @@ ul.perks li{margin:2px 0}
 .panel.burning{border-color:#ff7a2a;box-shadow:0 0 0 2px #ff7a2a inset,0 0 24px #ff6a2a66;background:linear-gradient(#3a160a,var(--panel))}
 .float.burn{color:#ff8a3a;top:30%;font-size:32px}
 @media(prefers-reduced-motion:reduce){.die.molten,.die.meltin{animation:none}}
+
+/* Meteor skin */
+.meteor{margin:6px 0 0;padding:10px 12px;border-radius:14px;background:linear-gradient(#2c1709,#211208);border:1px solid #ff8a3a44}
+.meteor.ready{border-color:#ff8a3a;animation:metready 1.4s ease-in-out infinite}
+@keyframes metready{50%{box-shadow:0 0 22px #ff7a2a77}}
+.meteor .mname{color:#ffb877;font-family:"Archivo Black",sans-serif;font-weight:400}
+.mpips{display:flex;gap:6px;align-items:center}
+.mpip{width:13px;height:13px;border-radius:50%;background:#ffffff1c;border:1px solid #ff8a3a55;display:inline-block}
+.mpip.on{background:radial-gradient(circle at 40% 35%,#fff0b8,#ffb03a 45%,#ff5a1a);border-color:#ffb03a;box-shadow:0 0 8px #ff7a2a}
+.btn.met{margin-top:8px;background:linear-gradient(#ffb25a,#e8521c);color:#2b0f02;box-shadow:0 4px 0 #8a2410,0 0 18px #ff6a2a66}
+.meteor.mcharge{animation:mcharge .5s ease-out}
+@keyframes mcharge{40%{transform:scale(1.04);box-shadow:0 0 26px #ff7a2a}}
+.die.metghost{position:fixed;margin:0;z-index:38;pointer-events:none}
+.meteorball{position:fixed;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;z-index:40;pointer-events:none;background:radial-gradient(circle at 38% 34%,#fff6d0,#ffc04a 30%,#ff6a1a 62%,#8a1e08);box-shadow:0 0 28px 10px #ff7a2acc,0 0 64px 22px #ff4a1a66}
+.metflash{position:fixed;inset:0;z-index:39;pointer-events:none;background:radial-gradient(circle at 50% 25%,#ffe08acc,#ff6a2a66 40%,transparent 75%);animation:metflash .56s ease-out forwards}
+@keyframes metflash{from{opacity:1}to{opacity:0}}
+.float.meteor{color:#ffc04a;font-size:58px;top:24%;text-shadow:0 0 18px #ff5a1a,0 3px 0 #8a2410}
+.float.charge{color:#ffb877;top:56%;font-size:24px}
+@media(prefers-reduced-motion:reduce){.meteor.ready,.meteor.mcharge,.metflash{animation:none}.metflash{display:none}}

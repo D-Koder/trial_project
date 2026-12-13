@@ -131,9 +131,13 @@ export const SKINS = {
   toxic: { n: "Toxic", bg: "#9be36b", ink: "#13260a", sh: "#62a83c", b: "Each 1 or 2 adds 2 poison. It hits next turn, ignores block, then clears." },
   healing: { n: "Overshield", bg: "#ffc2d6", ink: "#3a0f1e", sh: "#d98aa6", b: "Heal 2 on perfect block." },
   frost: { n: "Frost", bg: "#c4e3f6", ink: "#0f2433", sh: "#8db6d1", b: "Each Guard die blocks 1 extra." },
+  meteor: { n: "Meteor", bg: "#ffb877", ink: "#2b0f02", sh: "#d9783a", b: "Each 6 on Attack adds 1 charge. At 4 charge, call a meteor: all your dice hit for triple. Your dice come back over the next 2 turns." },
 } satisfies Record<string, SkinDef>;
 
 export type SkinId = keyof typeof SKINS;
+
+/** Meteor skin: 6s on Attack charge it; the meteor hits for mult x all your dice. Charge resets each fight. */
+export const METEOR = { need: 4, mult: 3 };
 
 export const SKIN_BONUS = { toxicPoison: 2, overshieldHeal: 2, frostBlock: 1 };
 

@@ -1,7 +1,7 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
   ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
-  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, STARTER,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, STARTER,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
@@ -170,6 +170,7 @@ export interface Die {
   src?: number; // the die (index into run.dice) this one was rolled from
   half?: boolean; // Split: the extra die, gone next turn
   out?: boolean; // Throw: thrown at the enemy, sits out this turn
+  met?: boolean; // Meteor: smashed into the meteor, sits out this turn
   molten?: boolean; // Smelt: two dice melted into one; can go past 6
 }
 
@@ -197,6 +198,9 @@ export interface Fight {
   events?: FightEvent[]; // what the enemy's ability did at the start of this turn, for the UI to animate
   tut?: boolean; // the scripted tutorial fight
   hit?: number; // damage thrown dice dealt this turn
+  charge?: number; // Meteor skin: 6s rolled on Attack this fight
+  reb?: number; // Meteor skin: turns left before all dice are back
+  back?: number; // Meteor skin: dice you have this turn while they rebuild
 }
 
 /** Something an enemy ability did at the start of a turn. */
@@ -251,6 +255,13 @@ export function startTurn(run: Run, f: Fight, rng: Rng) {
   if (tyrantTurn(f)) scorch(run, f);
   f.hit = 0;
   f.dice = run.dice.map((_, k) => ({ v: rollFace(facesOf(run, f, k), rng), slot: "atk" as const, lock: false, src: k }));
+  f.back = undefined;
+  if ((f.reb ?? 0) > 0) {
+    f.back = Math.min(f.dice.length, 3 - f.reb!);
+    f.dice = f.dice.slice(0, f.back);
+    f.reb!--;
+    say(f, `Your dice are rebuilding after the meteor: ${f.back} of ${run.dice.length} this turn.`);
+  }
   if (quenchTurn(f)) {
     f.dice.forEach((d) => (d.q = true));
     say(f, `${f.e.name} quenches your dice: 6s count as ${ABILITY.quenchTo} this turn.`);
@@ -440,7 +451,36 @@ export interface TurnResult {
   playerDead: boolean;
   healed: number;
   poisonDue: number; // poison that hits before the next turn
+  charged: number; // Meteor skin: charge gained this turn
   lines: string[];
+}
+
+/** Meteor skin: 6s on your Attack dice. A molten die counts one per 6 it holds (a 12 is two). */
+export function sixesFor(dice: Die[]) {
+  return dice.filter((d) => d.slot === "atk" && !d.out).reduce((n, d) => n + (d.molten ? Math.floor(d.v / 6) : dieValue(d) === 6 ? 1 : 0), 0);
+}
+
+export const meteorReady = (run: Run, f: Fight) => run.skin === "meteor" && (f.charge ?? 0) >= METEOR.need && f.dice.some((d) => !d.out);
+
+/** The meteor's raw hit before enemy block: triple all the dice you still have. */
+export const meteorRaw = (f: Fight) => METEOR.mult * f.dice.filter((d) => !d.out).reduce((n, d) => n + dieValue(d), 0);
+
+/** Call the meteor: every die smashes in for triple, block still counts, and no die guards this turn.
+ *  Charge resets and your dice come back over the next 2 turns. */
+export function callMeteor(run: Run, f: Fight) {
+  if (!meteorReady(run, f)) return null;
+  const raw = meteorRaw(f);
+  const dmg = Math.max(0, raw - f.e.block);
+  f.e.block = Math.max(0, f.e.block - raw);
+  f.e.hpNow = Math.max(0, f.e.hpNow - dmg);
+  f.hit = (f.hit ?? 0) + dmg;
+  f.dice.forEach((d) => {
+    d.out = true;
+    d.met = true;
+  });
+  f.charge = 0;
+  f.reb = 2;
+  return { raw, dmg, dead: f.e.hpNow <= 0 };
 }
 
 /** Resolve End turn: your attack, poison build-up, the enemy's move and skin bonuses. */
@@ -450,8 +490,8 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
   const dmg = Math.max(0, t - e.block);
   e.block = Math.max(0, e.block - t);
   e.hpNow -= dmg;
-  const lines = [`You hit ${e.name} for ${dmg}.`];
-  const res: TurnResult = { dmg, enemyDead: false, playerDead: false, healed: 0, poisonDue: 0, lines };
+  const lines = [f.dice.length && f.dice.every((d) => d.met) ? `Your dice are in the meteor, so none guard this turn.` : `You hit ${e.name} for ${dmg}.`];
+  const res: TurnResult = { dmg, enemyDead: false, playerDead: false, healed: 0, poisonDue: 0, charged: 0, lines };
   if (e.hpNow <= 0) {
     e.hpNow = 0;
     res.enemyDead = true;
@@ -461,6 +501,12 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
   if (burn) {
     e.burn = Math.min(BURN.max, (e.burn ?? 0) + burn);
     lines.push(`Your molten die sets ${e.name} on fire: Burn ${e.burn}.`);
+  }
+  if (run.skin === "meteor") {
+    const before = f.charge ?? 0;
+    f.charge = Math.min(METEOR.need, before + sixesFor(f.dice));
+    res.charged = f.charge - before;
+    if (res.charged) lines.push(f.charge >= METEOR.need ? "Your meteor is charged!" : `Meteor charge ${f.charge} of ${METEOR.need}.`);
   }
   const added = run.skin === "toxic" ? SKIN_BONUS.toxicPoison * f.dice.filter((d) => d.v <= 2 && !d.out).length : 0;
   if (added) {

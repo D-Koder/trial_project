@@ -6,6 +6,7 @@ import {
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
   applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie, smeltDice, burnFor, applyBurn,
+  callMeteor, meteorReady, meteorRaw, sixesFor,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -560,5 +561,74 @@ describe("Smelt and Burn", () => {
     expect(canTargetDie("flip", 0, f.dice[0])).toBe(false);
     expect(canTargetDie("hone", 0, f.dice[0])).toBe(true);
     expect(cardEffect("nudgeUp", false, 9, () => 1, 12).v).toBe(10);
+  });
+});
+
+describe("Meteor skin", () => {
+  const fightWith = (vals: number[]) => {
+    const run = createRun(seeded(7));
+    run.skins.push("meteor");
+    run.skin = "meteor";
+    const f = createFight(run, seeded(7));
+    f.dice = vals.map((v, k) => ({ v, slot: "atk" as const, lock: false, src: k }));
+    f.e.moves = [["grd", 0]];
+    f.e.hp = f.e.hpNow = 500;
+    return { run, f };
+  };
+  it("charges 1 per 6 on Attack (a molten 12 counts 2), not on Guard, up to 4", () => {
+    const { run, f } = fightWith([6, 6, 3]);
+    f.dice[1].slot = "grd";
+    expect(sixesFor(f.dice)).toBe(1);
+    expect(resolveTurn(run, f).charged).toBe(1);
+    expect(f.charge).toBe(1);
+    f.dice = [{ v: 12, molten: true, slot: "atk", lock: false, src: 0 }, { v: 6, slot: "atk", lock: false, src: 1 }, { v: 6, slot: "atk", lock: false, src: 2 }];
+    expect(sixesFor(f.dice)).toBe(4);
+    resolveTurn(run, f);
+    expect(f.charge).toBe(4);
+  });
+  it("only charges with the Meteor skin on", () => {
+    const { run, f } = fightWith([6, 6, 6]);
+    run.skin = "bone";
+    expect(resolveTurn(run, f).charged).toBe(0);
+    expect(f.charge ?? 0).toBe(0);
+  });
+  it("hits for triple all dice minus block, then dice sit out and charge resets", () => {
+    const { run, f } = fightWith([6, 5, 4]);
+    expect(meteorReady(run, f)).toBe(false);
+    f.charge = 4;
+    f.dice[2].slot = "grd";
+    expect(meteorRaw(f)).toBe(45);
+    f.e.block = 5;
+    const r = callMeteor(run, f)!;
+    expect(r).toEqual({ raw: 45, dmg: 40, dead: false });
+    expect(f.e.hpNow).toBe(460);
+    expect(f.e.block).toBe(0);
+    expect(f.charge).toBe(0);
+    expect(f.dice.every((d) => d.out)).toBe(true);
+    expect(callMeteor(run, f)).toBe(null);
+  });
+  it("leaves no Guard that turn, then your dice come back 1, then 2, then all", () => {
+    const { run, f } = fightWith([6, 5, 4]);
+    f.charge = 4;
+    f.e.moves = [["atk", 10]];
+    callMeteor(run, f);
+    const hp = run.hp;
+    resolveTurn(run, f);
+    expect(run.hp).toBe(hp - 10);
+    nextTurn(run, f, seeded(3));
+    expect(f.dice.length).toBe(1);
+    expect(f.back).toBe(1);
+    nextTurn(run, f, seeded(3));
+    expect(f.dice.length).toBe(2);
+    nextTurn(run, f, seeded(3));
+    expect(f.dice.length).toBe(3);
+    expect(f.back).toBe(undefined);
+  });
+  it("a new fight starts with no charge and all dice", () => {
+    const { run } = fightWith([6]);
+    const g = createFight(run, seeded(2));
+    startTurn(run, g, seeded(2));
+    expect(g.charge ?? 0).toBe(0);
+    expect(g.dice.length).toBe(3);
   });
 });

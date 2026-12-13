@@ -1,7 +1,7 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
   ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
-  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, STARTER,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, STARTER,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
@@ -167,6 +167,9 @@ export interface Die {
   dbl?: boolean; // Shield: blocks double
   chain?: boolean; // Chain Smith: chained dice share a side
   q?: boolean; // Quench Eel: a 6 counts as 4 this turn
+  src?: number; // the die (index into run.dice) this one was rolled from
+  half?: boolean; // Split: the extra die, gone next turn
+  out?: boolean; // Throw: thrown at the enemy, sits out this turn
 }
 
 export interface FightEnemy extends Enemy {
@@ -191,6 +194,7 @@ export interface Fight {
   faces?: number[][]; // dice faces for this fight (Forge Tyrant can lower them)
   events?: FightEvent[]; // what the enemy's ability did at the start of this turn, for the UI to animate
   tut?: boolean; // the scripted tutorial fight
+  hit?: number; // damage thrown dice dealt this turn
 }
 
 /** Something an enemy ability did at the start of a turn. */
@@ -243,7 +247,8 @@ export function startTurn(run: Run, f: Fight, rng: Rng) {
   f.plays = playsFor(run, f);
   f.events = [];
   if (tyrantTurn(f)) scorch(run, f);
-  f.dice = run.dice.map((_, k) => ({ v: rollFace(facesOf(run, f, k), rng), slot: "atk" as const, lock: false }));
+  f.hit = 0;
+  f.dice = run.dice.map((_, k) => ({ v: rollFace(facesOf(run, f, k), rng), slot: "atk" as const, lock: false, src: k }));
   if (quenchTurn(f)) {
     f.dice.forEach((d) => (d.q = true));
     say(f, `${f.e.name} quenches your dice: 6s count as ${ABILITY.quenchTo} this turn.`);
@@ -322,7 +327,7 @@ export function abilityNote(f: Fight): string {
 
 /** Attack total: dice values, plus a bonus of CONFIG.pair for each die in a matching group. */
 export function attackTotal(dice: Die[]) {
-  const a = dice.filter((d) => d.slot === "atk");
+  const a = dice.filter((d) => d.slot === "atk" && !d.out);
   const sum = a.reduce((n, d) => n + dieValue(d), 0);
   const counts: Record<number, number> = {};
   a.forEach((d) => (counts[dieValue(d)] = (counts[dieValue(d)] || 0) + 1));
@@ -335,13 +340,15 @@ export function attackTotal(dice: Die[]) {
 
 export function guardTotal(dice: Die[], skin: SkinId) {
   return dice
-    .filter((d) => d.slot === "grd")
+    .filter((d) => d.slot === "grd" && !d.out)
     .reduce((n, d) => n + dieValue(d) * (d.dbl ? 2 : 1) + (skin === "frost" ? SKIN_BONUS.frostBlock : 0), 0);
 }
 
 /** Can this card act on this die? A locked die can't be changed, but Copy can copy from it. */
 export function canTargetDie(card: CardId, copyStep: number, die: Die, up = false) {
+  if (die.out) return false;
   if (card === "pebble" && !up && die.v > 3) return false;
+  if (card === "split" && die.v < 2) return false;
   if (!die.lock) return true;
   return card === "copy" && copyStep === 1;
 }
@@ -364,6 +371,29 @@ export function cardEffect(card: CardId, up: boolean, v: number, roll: () => num
     case "echo": return { v: echoRolls(v, up, roll).v, hpCost: 0 };
     default: return { v, hpCost: 0 };
   }
+}
+
+/** Split: die k breaks into two (the bigger half stays, the smaller one is a new die next to it). */
+export function splitDie(f: Fight, k: number): boolean {
+  const d = f.dice[k];
+  if (!d || d.v < 2 || d.lock || d.out || f.dice.length >= SPLIT.maxDice) return false;
+  const lo = Math.floor(d.v / 2);
+  d.v -= lo;
+  f.dice.splice(k + 1, 0, { v: lo, slot: d.slot, lock: false, half: true, src: d.src ?? k, q: d.q });
+  return true;
+}
+
+/** Throw: die k hits the enemy now for double its number (through the enemy's block) and sits out the turn. */
+export function throwDie(f: Fight, k: number, up: boolean): { raw: number; dmg: number; dead: boolean } {
+  const d = f.dice[k];
+  const e = f.e;
+  const raw = dieValue(d) * HURL.mult + (up ? HURL.upBonus : 0);
+  const dmg = Math.max(0, raw - e.block);
+  e.block = Math.max(0, e.block - raw);
+  e.hpNow = Math.max(0, e.hpNow - dmg);
+  d.out = true;
+  f.hit = (f.hit ?? 0) + dmg;
+  return { raw, dmg, dead: e.hpNow <= 0 };
 }
 
 /** Move a card from hand to discard and spend a play unless it's free. */
@@ -397,7 +427,7 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
     res.enemyDead = true;
     return res;
   }
-  const added = run.skin === "toxic" ? SKIN_BONUS.toxicPoison * f.dice.filter((d) => d.v <= 2).length : 0;
+  const added = run.skin === "toxic" ? SKIN_BONUS.toxicPoison * f.dice.filter((d) => d.v <= 2 && !d.out).length : 0;
   if (added) {
     e.poison += added;
     lines.push(`You add ${added} poison.`);
@@ -416,7 +446,7 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
   }
   if (e.ability === "whet") {
     const before = e.whet ?? 0;
-    e.whet = dmg > 0 ? 0 : Math.min(ABILITY.whetMax, before + ABILITY.whetStep);
+    e.whet = dmg > 0 || (f.hit ?? 0) > 0 ? 0 : Math.min(ABILITY.whetMax, before + ABILITY.whetStep);
     if (e.whet > before) lines.push(`${e.name} sharpens: +${e.whet} attack.`);
     else if (before && !e.whet) lines.push(`Your hit dulls ${e.name}.`);
   }

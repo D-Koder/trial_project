@@ -1,12 +1,12 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE,
+  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
-  cardText, cardUpPrice, claimToken, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  cardText, cardUpPrice, claimToken, splitDie, throwDie, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
@@ -188,6 +188,13 @@ function tapCard(i: number) {
 
 function tapDie(k: number) {
   const d = f.dice[k];
+  if (busy) return;
+  if (d.out) {
+    say(f, `Die ${k + 1} was thrown. It's back next turn.`);
+    buzz(20);
+    render();
+    return;
+  }
   if (!mode) {
     const group = d.chain ? f.dice.filter((x) => x.chain) : [d];
     const shielded = group.findIndex((x) => x.dbl);
@@ -206,8 +213,41 @@ function tapDie(k: number) {
   }
   const m = mode;
   if (!canTargetDie(m.id, m.step, d, m.up)) {
-    say(f, d.lock ? "That die is locked. You can still copy from it." : "Pebble only works on a die showing 3 or less.");
+    say(f, d.lock ? "That die is locked. You can still copy from it." : m.id === "split" ? "Split needs a die showing 2 or more." : "Pebble only works on a die showing 3 or less.");
     render();
+    return;
+  }
+  if (m.id === "split") {
+    if (f.dice.length >= SPLIT.maxDice) {
+      say(f, `You can have at most ${SPLIT.maxDice} dice at once.`);
+      buzz(20);
+      render();
+      return;
+    }
+    const before = d.v;
+    splitDie(f, k);
+    useCard(f, m.card);
+    say(f, `Split: die ${k + 1} ${before} → ${f.dice[k].v} and ${f.dice[k + 1].v}`);
+    mode = null;
+    render();
+    splitFx(k);
+    return;
+  }
+  if (m.id === "hurl") {
+    const ghost = dieEl(k)?.cloneNode(true) as HTMLElement | undefined;
+    const from = dieEl(k)?.getBoundingClientRect();
+    const r = throwDie(f, k, m.up);
+    useCard(f, m.card);
+    say(f, r.dmg ? `Throw: die ${k + 1} hits ${f.e.name} for ${r.dmg}.` : `Throw: ${f.e.name}'s block stopped die ${k + 1}.`);
+    mode = null;
+    busy = true;
+    render();
+    void throwFx(r.dmg, ghost, from).then(() => {
+      busy = false;
+      if (screen !== "fight") return;
+      if (r.dead) winFight();
+      else render();
+    });
     return;
   }
   if (m.id === "copy") {
@@ -237,7 +277,7 @@ function tapDie(k: number) {
       const got = drawCards(f, 1, rng);
       if (got.length) drew = ` You drew ${cardName(got[0])}.`;
     } else if (k === m.first) return;
-    d.v = rollFace(facesOf(run, f, k), rng);
+    d.v = rollFace(facesOf(run, f, d.src ?? k), rng);
     say(f, `Reroll: die ${k + 1} rolled ${d.v}.${drew}`);
     m.step++;
     if (m.step >= 2) mode = null;
@@ -254,11 +294,11 @@ function tapDie(k: number) {
     d.slot = "grd";
     d.dbl = true;
   } else if (m.id === "echo") {
-    const r = echoRolls(d.v, m.up, () => rollFace(facesOf(run, f, k), rng));
+    const r = echoRolls(d.v, m.up, () => rollFace(facesOf(run, f, d.src ?? k), rng));
     echoed = r.rolls;
     d.v = r.v;
   } else {
-    const r = cardEffect(m.id, m.up, d.v, () => rollFace(facesOf(run, f, k), rng));
+    const r = cardEffect(m.id, m.up, d.v, () => rollFace(facesOf(run, f, d.src ?? k), rng));
     d.v = r.v;
     run.hp -= r.hpCost;
   }
@@ -797,6 +837,58 @@ function rollCube(el: HTMLElement, from: number, to: number) {
   anim.oncancel = finish;
   setTimeout(finish, 900); // safety net
 }
+/** Split: the die cracks, and the new half slides out of it into its own spot in the row. */
+function splitFx(k: number) {
+  sfx("slam");
+  buzz(30);
+  const a = dieEl(k), b = dieEl(k + 1);
+  pulse(a, "crack");
+  if (!a || !b || reducedMotion() || typeof b.animate !== "function") return;
+  const dx = a.getBoundingClientRect().left - b.getBoundingClientRect().left;
+  pendingFx++;
+  const anim = b.animate(
+    [
+      { transform: `translateX(${dx}px) scale(.6)`, opacity: 0 },
+      { transform: `translateX(${dx * 0.3}px) translateY(-10px) scale(.9)`, opacity: 1, offset: 0.5 },
+      { transform: "none", opacity: 1 },
+    ],
+    { duration: 380, easing: "cubic-bezier(.3,.8,.4,1)" },
+  );
+  let done = false;
+  const finish = () => { if (!done) { done = true; pendingFx--; } };
+  anim.onfinish = finish;
+  anim.oncancel = finish;
+  setTimeout(finish, 700);
+}
+
+/** Throw: a copy of the die arcs into the enemy, spinning, then the enemy jolts and the damage pops up. */
+async function throwFx(dmg: number, ghost?: HTMLElement, from?: DOMRect) {
+  const foe = app.querySelector<HTMLElement>("#foe");
+  sfx("swing");
+  if (ghost && from && foe && !reducedMotion()) {
+    const b = foe.getBoundingClientRect();
+    ghost.classList.add("thrown");
+    ghost.removeAttribute("data-die");
+    Object.assign(ghost.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+    ghost.style.setProperty("--dx", `${b.left + b.width / 2 - (from.left + from.width / 2)}px`);
+    ghost.style.setProperty("--dy", `${b.top + b.height / 2 - (from.top + from.height / 2)}px`);
+    document.body.appendChild(ghost);
+    await wait(420);
+    ghost.remove();
+  }
+  if (!app.querySelector("#foe")) return;
+  if (dmg) {
+    float(`-${dmg}`);
+    sfx("hit");
+    buzz(40);
+  } else {
+    float("Blocked");
+    sfx("block");
+  }
+  pulse(app.querySelector("#foe"), "jolt");
+  await wait(380);
+}
+
 function faceFx(card: CardId, k: number, change = 0, from?: number) {
   const el = dieEl(k);
   switch (card) {
@@ -842,19 +934,22 @@ function hint() {
   if (mode.id === "copy") return mode.step === 0 ? "Copy: tap the die to change." : "Copy: now tap the die to copy from.";
   if (mode.id === "reroll") return mode.used ? "Reroll: tap one more die, or press Done." : "Reroll: tap a die to reroll.";
   if (mode.id === "pebble" && !mode.up) return "Pebble: tap a die showing 3 or less.";
+  if (mode.id === "split") return "Split: tap a die showing 2 or more.";
+  if (mode.id === "hurl") return "Throw: tap a die to throw at the enemy.";
   return `${mode.name}: tap a die.`;
 }
 
 function dieHTML(d: Fight["dice"][number], k: number) {
   const target = mode?.id === "copy" && mode.step === 1 && mode.target === k;
-  const cls = ["die", d.slot, d.lock ? "locked" : "", d.chain ? "chained" : "", target ? "target" : ""].join(" ");
+  const src = d.half ? -1 : (d.src ?? k); // a split-off die has no faces of its own to mark as scorched
+  const cls = ["die", d.slot, d.lock ? "locked" : "", d.chain ? "chained" : "", target ? "target" : "", d.out ? "out" : "", d.half ? "half" : ""].join(" ");
   const cells = Array.from({ length: 9 }, (_, i) => (PIPS[d.v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
   const quenched = d.q && d.v === 6;
-  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${f.faces?.[k]?.some((v, j) => v !== run.dice[k]?.[j]) ? ", scorched" : ""}, ${d.slot === "atk" ? "attack" : "guard"}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
-  const tag = d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
   // Faces the Forge Tyrant turned into a 1 this fight, shown as e.g. "6→1".
-  const burnt = (f.faces?.[k] ?? []).map((v, j) => (v !== run.dice[k]?.[j] ? run.dice[k][j] : 0)).filter(Boolean);
-  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${quenched ? '<span class="mark q">=4</span>' : ""}${burnt.length ? `<span class="mark burnt">${burnt.join(",")}\u21921</span>` : ""}<span class="tag">${tag}</span></button>`;
+  const burnt = src < 0 ? [] : (f.faces?.[src] ?? []).map((v, j) => (v !== run.dice[src]?.[j] ? run.dice[src][j] : 0)).filter(Boolean);
+  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${burnt.length ? ", scorched" : ""}, ${d.out ? "thrown" : d.slot === "atk" ? "attack" : "guard"}${d.half ? ", split off" : ""}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
+  const tag = d.out ? "THROWN" : d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
+  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${d.half ? '<span class="mark half">SPLIT</span>' : ""}${quenched ? '<span class="mark q">=4</span>' : ""}${burnt.length ? `<span class="mark burnt">${burnt.join(",")}\u21921</span>` : ""}<span class="tag">${tag}</span></button>`;
 }
 
 const countOf = (a: DeckCard[]) => {
@@ -1033,7 +1128,7 @@ function fightHTML() {
     <div class="bar"><i style="width:${(e.hpNow / e.hp) * 100}%"></i></div>
     <div class="row small" style="margin-top:4px"><span>${e.hpNow} / ${e.hp} HP</span><span>${e.block ? `Block ${e.block}` : ""}</span></div>${abilityNote(f) ? `<p class="small ability">${abilityNote(f)}</p>` : ""}${bubbles}
   </div>
-  <div class="dice ${f.dice.length > 3 ? "four" : ""}">${f.dice.map(dieHTML).join("")}</div>
+  <div class="dice ${["", "", "", "", "four", "five"][f.dice.length] ?? "five"}">${f.dice.map(dieHTML).join("")}</div>
   <div class="totals">
     <div class="tot a"><span class="small">Attack</span><b>${A.t}</b><span class="small">${A.bonus ? `includes +${A.bonus} match bonus` : "match faces for a bonus"}</span></div>
     <div class="tot g"><span class="small">Guard</span><b>${guardTotal(f.dice, run.skin)}</b><span class="small">${f.dice.some((d) => d.dbl && d.slot === "grd") ? "includes a doubled die" : "blocks enemy damage"}</span></div>

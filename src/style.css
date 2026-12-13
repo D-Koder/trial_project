@@ -209,3 +209,12 @@ ul.perks li{margin:2px 0}
 .tapme{position:absolute;z-index:47;transform:translateX(-50%);background:#fff;color:#1a0f06;font:16px/1 "Archivo Black",sans-serif;padding:8px 12px;border-radius:999px;pointer-events:none;box-shadow:0 4px 14px #000a;animation:tapbob .9s ease-in-out infinite;white-space:nowrap}
 @keyframes tapbob{50%{transform:translate(-50%,-6px)}}
 @media(prefers-reduced-motion:reduce){.coach.fresh,.spot.act,.tapme{animation:none}}
+/* Split and Throw */
+.dice.five{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.dice.five .die{border-radius:12px;padding:12%}.dice.five .die .tag{font-size:8px;padding:3px 4px;bottom:-10px;letter-spacing:-.2px}.dice.five .die .mark{font-size:8px;left:5px;top:4px}.dice.five .die .lock{font-size:9px;top:4px;right:5px}
+.die.out{opacity:.38;outline:3px dashed #8a7a66;cursor:not-allowed}.die.out .tag{background:#5a4a3a;color:#f2e6d0}
+.die .mark.half{background:var(--ember);color:#1a0f06}
+.die.crack{animation:crack .32s ease-out}
+@keyframes crack{0%{transform:none;filter:none}25%{transform:rotate(-7deg) scale(1.08);filter:brightness(1.7)}55%{transform:rotate(5deg) scale(.95)}100%{transform:none;filter:none}}
+.die.thrown{position:fixed;margin:0;z-index:30;pointer-events:none;animation:hurl .42s cubic-bezier(.45,0,.75,.5) forwards}
+@keyframes hurl{0%{transform:none}30%{transform:translate(calc(var(--dx) * .3),calc(var(--dy) * .3 - 40px)) rotate(200deg) scale(1.1)}100%{transform:translate(var(--dx),var(--dy)) rotate(560deg) scale(.35);opacity:.6}}
+@media(prefers-reduced-motion:reduce){.die.crack,.die.thrown{animation:none}}

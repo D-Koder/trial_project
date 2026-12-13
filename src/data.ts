@@ -21,6 +21,8 @@ export const CARDS = {
   hone: { n: "Hone", t: "+2 to a die", u: "+3 to a die" },
   pebble: { n: "Pebble", t: "+1 to a die showing 3 or less", u: "+1 to any die" },
   echo: { n: "Echo", t: "Free: reroll a die, keep the higher", u: "Free: roll a die twice more, keep the highest", freeBase: true },
+  split: { n: "Split", t: "Break a die in two, like a 6 into 3 and 3. The extra die lasts this turn", u: "Break a die in two, like a 6 into 3 and 3. Free: uses no play", free: true },
+  hurl: { n: "Throw", t: "Throw a die at the enemy now for double its number. It sits out this turn", u: "Throw a die at the enemy now for double its number +3. It sits out this turn" },
 } satisfies Record<string, CardDef>;
 
 export type CardId = keyof typeof CARDS;
@@ -29,7 +31,10 @@ export type DeckCard = CardId | `${CardId}+`;
 
 export const STARTER: DeckCard[] = ["nudgeUp", "nudgeDown", "flip", "flip", "hammer", "shield", "pebble", "pebble"];
 /** Pebble is a weak starter-only card: it never shows up as a reward or in the shop. */
-export const REWARDS: CardId[] = ["nudgeUp", "nudgeDown", "flip", "reroll", "copy", "hammer", "shield", "hone", "echo"];
+export const REWARDS: CardId[] = ["nudgeUp", "nudgeDown", "flip", "reroll", "copy", "hammer", "shield", "hone", "echo", "split", "hurl"];
+/** Split: you can have at most this many dice at once. Throw: damage is the die's number times mult (+upBonus when upgraded). */
+export const SPLIT = { maxDice: 5 };
+export const HURL = { mult: 2, upBonus: 3 };
 
 export type MoveKind = "atk" | "grd";
 export type Move = readonly [MoveKind, number];

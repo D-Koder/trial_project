@@ -5,7 +5,7 @@ import {
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
-  applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest,
+  applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -466,5 +466,55 @@ describe("run stats", () => {
     recordRun(s, fin(3), false, "Slag Knight");
     expect(toughest(s)).toEqual(["Slag Knight", 2]);
     expect(toughest(emptyStats())).toBeNull();
+  });
+});
+
+describe("Split and Throw", () => {
+  const fightWith = (vals: number[]) => {
+    const run = createRun(seeded(5));
+    const f = createFight(run, seeded(5));
+    f.dice = vals.map((v, k) => ({ v, slot: "atk" as const, lock: false, src: k }));
+    return { run, f };
+  };
+  it("Split breaks a die in two next to it, keeping the bigger half", () => {
+    const { f } = fightWith([6, 5, 2]);
+    expect(splitDie(f, 1)).toBe(true);
+    expect(f.dice.map((d) => d.v)).toEqual([6, 3, 2, 2]);
+    expect(f.dice[2]).toMatchObject({ half: true, src: 1 });
+    expect(attackTotal(f.dice).t).toBe(6 + 3 + 2 + 2 + 4); // the two 2s are a pair
+  });
+  it("Split can't break a 1, a locked die, or go past 5 dice", () => {
+    const { f } = fightWith([1, 6, 6, 4]);
+    expect(splitDie(f, 0)).toBe(false);
+    f.dice[1].lock = true;
+    expect(splitDie(f, 1)).toBe(false);
+    expect(splitDie(f, 2)).toBe(true);
+    expect(splitDie(f, 4)).toBe(false); // already 5 dice
+    expect(canTargetDie("split", 0, { v: 1, slot: "atk", lock: false })).toBe(false);
+  });
+  it("Throw deals double through block, and the die sits out of both totals", () => {
+    const { f } = fightWith([5, 4, 3]);
+    f.e.block = 4;
+    const hp = f.e.hpNow;
+    const r = throwDie(f, 0, false);
+    expect(r).toMatchObject({ raw: 10, dmg: 6 });
+    expect(f.e.hpNow).toBe(hp - 6);
+    expect(f.e.block).toBe(0);
+    expect(attackTotal(f.dice).t).toBe(7);
+    f.dice[1].slot = "grd";
+    f.dice[0].slot = "grd";
+    expect(guardTotal(f.dice, "bone")).toBe(4);
+    expect(canTargetDie("nudgeUp", 0, f.dice[0])).toBe(false);
+    expect(throwDie(f, 2, true).raw).toBe(9); // upgraded: double +3
+  });
+  it("Throw counts as hurting Whetstone Wraith", () => {
+    const { run, f } = fightWith([5, 1, 1]);
+    f.e.ability = "whet";
+    f.e.whet = 4;
+    f.e.moves = [["grd", 0]];
+    throwDie(f, 0, false);
+    f.dice[1].slot = f.dice[2].slot = "grd";
+    resolveTurn(run, f);
+    expect(f.e.whet).toBe(0);
   });
 });

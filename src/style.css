@@ -182,3 +182,5 @@ ul.perks li{margin:2px 0}
 .die.scorch{animation:scorch .65s ease-out}
 @keyframes scorch{0%{filter:none;transform:none}20%{filter:brightness(1.6) sepia(1) saturate(4) hue-rotate(-20deg);transform:rotate(-6deg) scale(1.08)}50%{transform:rotate(5deg)}100%{filter:none;transform:none}}
 @media(prefers-reduced-motion:reduce){.card.eaten,.gulp,.bossglow,.die.lockin,.die.scorch{animation:none}}
+.die .mark.burnt{background:#a8401f;color:#fff}
+.die.burning{background:#ffd9b8}.die.burning .p{background:#d4471c;box-shadow:0 0 8px #ff7a3a}

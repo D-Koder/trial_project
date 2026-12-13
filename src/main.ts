@@ -438,6 +438,35 @@ async function swallowFx(i: number) {
   ghost.remove();
 }
 
+/** Show die k's scorched face burning, turning into a 1, then rolling back to what it shows now. */
+async function scorchFx(k: number, from: number) {
+  const el = dieEl(k);
+  if (!el) return;
+  const setPips = (v: number) =>
+    (Array.from(el.children).slice(0, 9) as HTMLElement[]).forEach((c, i) => (c.className = PIPS[v].includes(i) ? "p" : ""));
+  pendingFx++;
+  try {
+    setPips(from);
+    el.classList.add("burning");
+    pulse(el, "scorch");
+    sfx("hit");
+    buzz(60);
+    await wait(650);
+    setPips(1);
+    pulse(el, "slam");
+    sfx("slam");
+    await wait(700);
+    el.classList.remove("burning");
+    if (!el.isConnected || f.dice[k] === undefined) return;
+    if (f.dice[k].v !== 1) {
+      tumble([el], (v) => PIPS[v], [f.dice[k].v]);
+      if (reducedMotion()) setPips(f.dice[k].v);
+    }
+  } finally {
+    pendingFx--;
+  }
+}
+
 /** Boss effects at the start of a turn, played once the dice have landed. */
 async function bossFx() {
   const evs = f.events ?? [];
@@ -455,10 +484,8 @@ async function bossFx() {
       sfx("slam");
       float(`Die ${ev.die + 1} locked`, "boss");
     } else {
-      pulse(el, "scorch");
-      sfx("hit");
-      buzz(60);
       float(`Scorched ${ev.from} \u2192 1`, "boss");
+      await scorchFx(ev.die, ev.from);
     }
     await wait(650);
     if (f !== fx || screen !== "fight") return;
@@ -815,9 +842,11 @@ function dieHTML(d: Fight["dice"][number], k: number) {
   const cls = ["die", d.slot, d.lock ? "locked" : "", d.chain ? "chained" : "", target ? "target" : ""].join(" ");
   const cells = Array.from({ length: 9 }, (_, i) => (PIPS[d.v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
   const quenched = d.q && d.v === 6;
-  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}, ${d.slot === "atk" ? "attack" : "guard"}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
+  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${f.faces?.[k]?.some((v, j) => v !== run.dice[k]?.[j]) ? ", scorched" : ""}, ${d.slot === "atk" ? "attack" : "guard"}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
   const tag = d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
-  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${quenched ? '<span class="mark q">=4</span>' : ""}<span class="tag">${tag}</span></button>`;
+  // Faces the Forge Tyrant turned into a 1 this fight, shown as e.g. "6→1".
+  const burnt = (f.faces?.[k] ?? []).map((v, j) => (v !== run.dice[k]?.[j] ? run.dice[k][j] : 0)).filter(Boolean);
+  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${quenched ? '<span class="mark q">=4</span>' : ""}${burnt.length ? `<span class="mark burnt">${burnt.join(",")}\u21921</span>` : ""}<span class="tag">${tag}</span></button>`;
 }
 
 const countOf = (a: DeckCard[]) => {

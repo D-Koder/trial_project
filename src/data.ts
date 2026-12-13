@@ -56,30 +56,30 @@ export const ABILITY = {
   tyrantEvery: 2, // Forge Tyrant: every 2nd turn, your best die's top face becomes a 1 for the fight
 };
 
-/** Fights 1 to 2: plain enemies, no abilities. A run picks 2 of these. */
+/** Fights 1 to 2: plain enemies, no abilities. A run picks 2 of these. (HP raised 40% on Dec 13 after the balance pass.) */
 export const EARLY: Enemy[] = [
-  { name: "Rust Imp", hp: 18, moves: [["atk", 5], ["atk", 8]] },
-  { name: "Ash Moth", hp: 22, moves: [["atk", 6], ["grd", 5], ["atk", 7]] },
-  { name: "Spark Mite", hp: 15, moves: [["atk", 4]] },
-  { name: "Tin Rat", hp: 20, moves: [["atk", 9], ["grd", 4]] },
-  { name: "Ember Sprite", hp: 16, moves: [["atk", 3], ["atk", 6], ["atk", 9]] },
+  { name: "Rust Imp", hp: 25, moves: [["atk", 5], ["atk", 8]] },
+  { name: "Ash Moth", hp: 31, moves: [["atk", 6], ["grd", 5], ["atk", 7]] },
+  { name: "Spark Mite", hp: 21, moves: [["atk", 4]] },
+  { name: "Tin Rat", hp: 28, moves: [["atk", 9], ["grd", 4]] },
+  { name: "Ember Sprite", hp: 22, moves: [["atk", 3], ["atk", 6], ["atk", 9]] },
 ];
 
 /** Fights 3 to 5: a run picks 3 of these, easiest first. Some have an ability. */
 export const MIDDLE: Enemy[] = [
-  { name: "Anvil Golem", hp: 30, moves: [["atk", 10], ["grd", 8]] },
-  { name: "Coal Hound", hp: 32, moves: [["atk", 12], ["atk", 4]] },
-  { name: "Slag Knight", hp: 40, moves: [["grd", 10], ["atk", 14]] },
-  { name: "Quench Eel", hp: 30, moves: [["atk", 9], ["atk", 11]], ability: "quench" },
-  { name: "Chain Smith", hp: 32, moves: [["atk", 10], ["grd", 6], ["atk", 12]], ability: "chain" },
-  { name: "Crucible Toad", hp: 34, moves: [["atk", 8], ["atk", 10]], ability: "swallow" },
-  { name: "Whetstone Wraith", hp: 30, moves: [["atk", 7], ["atk", 9]], ability: "whet" },
+  { name: "Anvil Golem", hp: 32, moves: [["atk", 10], ["grd", 8]] },
+  { name: "Coal Hound", hp: 34, moves: [["atk", 12], ["atk", 4]] },
+  { name: "Slag Knight", hp: 43, moves: [["grd", 10], ["atk", 14]] },
+  { name: "Quench Eel", hp: 32, moves: [["atk", 9], ["atk", 11]], ability: "quench" },
+  { name: "Chain Smith", hp: 34, moves: [["atk", 10], ["grd", 6], ["atk", 12]], ability: "chain" },
+  { name: "Crucible Toad", hp: 36, moves: [["atk", 8], ["atk", 10]], ability: "swallow" },
+  { name: "Whetstone Wraith", hp: 32, moves: [["atk", 7], ["atk", 9]], ability: "whet" },
 ];
 
 /** The last fight: a run picks 1 of these. */
 export const BOSSES: Enemy[] = [
-  { name: "Die Warden", hp: 52, moves: [["atk", 9], ["atk", 15]], lock: true, boss: true },
-  { name: "Forge Tyrant", hp: 55, moves: [["atk", 10], ["atk", 14]], boss: true, ability: "tyrant" },
+  { name: "Die Warden", hp: 56, moves: [["atk", 9], ["atk", 15]], lock: true, boss: true },
+  { name: "Forge Tyrant", hp: 59, moves: [["atk", 10], ["atk", 14]], boss: true, ability: "tyrant" },
 ];
 
 /** Plain-language rule for each ability, for the fight screen and How to play. */
@@ -93,12 +93,12 @@ export const ABILITY_TEXT: Record<Ability, string> = {
 
 /** The fixed line-up older saves used (also sets the run length: 6 fights). */
 export const ENEMIES: Enemy[] = [
-  { name: "Rust Imp", hp: 18, moves: [["atk", 5], ["atk", 8]] },
-  { name: "Ash Moth", hp: 22, moves: [["atk", 6], ["grd", 5], ["atk", 7]] },
-  { name: "Anvil Golem", hp: 30, moves: [["atk", 10], ["grd", 8]] },
-  { name: "Coal Hound", hp: 32, moves: [["atk", 12], ["atk", 4]] },
-  { name: "Slag Knight", hp: 40, moves: [["grd", 10], ["atk", 14]] },
-  { name: "Die Warden", hp: 52, moves: [["atk", 9], ["atk", 15]], lock: true, boss: true },
+  { name: "Rust Imp", hp: 25, moves: [["atk", 5], ["atk", 8]] },
+  { name: "Ash Moth", hp: 31, moves: [["atk", 6], ["grd", 5], ["atk", 7]] },
+  { name: "Anvil Golem", hp: 32, moves: [["atk", 10], ["grd", 8]] },
+  { name: "Coal Hound", hp: 34, moves: [["atk", 12], ["atk", 4]] },
+  { name: "Slag Knight", hp: 43, moves: [["grd", 10], ["atk", 14]] },
+  { name: "Die Warden", hp: 56, moves: [["atk", 9], ["atk", 15]], lock: true, boss: true },
 ];
 
 /** Coins for winning fights 1 to 6 (the boss ends the run). */

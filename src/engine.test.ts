@@ -6,7 +6,7 @@ import {
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
   applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie, smeltDice, burnFor, applyBurn,
-  callMeteor, meteorReady, meteorRaw, sixesFor,
+  callMeteor, meteorReady, meteorRaw, sixesFor, thornsFor, stormRun, castStorm,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -630,5 +630,84 @@ describe("Meteor skin", () => {
     startTurn(run, g, seeded(2));
     expect(g.charge ?? 0).toBe(0);
     expect(g.dice.length).toBe(3);
+  });
+});
+
+describe("Thorn, Storm, Gilded and Anchor", () => {
+  const fightWith = (vals: number[], skin: "bone" | "gilded" | "anchor" = "bone") => {
+    const run = createRun(seeded(7));
+    run.skin = skin;
+    const f = createFight(run, seeded(7));
+    f.dice = vals.map((v, k) => ({ v, slot: "atk" as const, lock: false, src: k }));
+    f.e.moves = [["atk", 4]];
+    f.e.hp = f.e.hpNow = 200;
+    return { run, f };
+  };
+  it("Thorn hits back for the die's number, double on a Guard match, +3 when upgraded", () => {
+    const { run, f } = fightWith([5, 5, 2]);
+    f.dice[0].slot = "grd";
+    f.dice[0].thorn = "base";
+    expect(thornsFor(f.dice)).toBe(5);
+    f.dice[1].slot = "grd";
+    expect(thornsFor(f.dice)).toBe(10);
+    f.dice[0].thorn = "up";
+    expect(thornsFor(f.dice)).toBe(16);
+    const hp = f.e.hpNow;
+    const r = resolveTurn(run, f);
+    expect(r.thorns).toBe(16);
+    expect(f.e.hpNow).toBe(hp - 2 - 16);
+  });
+  it("Thorn does nothing when the enemy guards, and can finish the enemy", () => {
+    const { run, f } = fightWith([6, 1, 1]);
+    f.dice[0].slot = "grd";
+    f.dice[0].thorn = "base";
+    f.e.moves = [["grd", 3]];
+    expect(resolveTurn(run, f).thorns).toBe(0);
+    const g = fightWith([6, 1, 1]);
+    g.f.dice[0].slot = "grd";
+    g.f.dice[0].thorn = "base";
+    g.f.dice[1].slot = g.f.dice[2].slot = "grd";
+    g.f.e.hpNow = 5;
+    const r = resolveTurn(g.run, g.f);
+    expect(r.thornKill).toBe(true);
+    expect(g.f.e.hpNow).toBe(0);
+  });
+  it("Storm finds the highest straight through the tapped die and hits for triple the top, through block", () => {
+    const { f } = fightWith([4, 5, 3, 6]);
+    expect(stormRun(f, 0)).toEqual([0, 1, 3]); // 4-5-6 beats 3-4-5
+    expect(stormRun(f, 2)).toEqual([0, 1, 2]); // 3 is only in 3-4-5
+    f.e.block = 10;
+    const r = castStorm(f, 2, false)!;
+    expect(r.dmg).toBe(15);
+    expect(f.e.hpNow).toBe(185);
+    expect(f.dice.filter((d) => d.out).length).toBe(3);
+    expect(f.dice[3].out).toBeFalsy();
+  });
+  it("Storm needs a straight, and the upgrade adds 4", () => {
+    const { f } = fightWith([2, 2, 6]);
+    expect(stormRun(f, 0)).toBe(null);
+    expect(castStorm(f, 0, false)).toBe(null);
+    const g = fightWith([1, 2, 3]);
+    expect(castStorm(g.f, 1, true)!.dmg).toBe(13);
+  });
+  it("Gilded turns 1s into coins at End turn, up to 3 a fight", () => {
+    const { run, f } = fightWith([1, 1, 4], "gilded");
+    const c = run.coins;
+    expect(resolveTurn(run, f).coins).toBe(2);
+    f.dice = [1, 1, 1].map((v, k) => ({ v, slot: "atk" as const, lock: false, src: k }));
+    expect(resolveTurn(run, f).coins).toBe(1);
+    expect(run.coins).toBe(c + 3);
+  });
+  it("Anchor carries half of the Guard above 3 into next turn's block", () => {
+    const { run, f } = fightWith([6, 5, 2], "anchor");
+    f.dice[0].slot = f.dice[1].slot = "grd"; // Guard 11 -> carries 4
+    const r = resolveTurn(run, f);
+    expect(r.anchored).toBe(4);
+    nextTurn(run, f, seeded(1));
+    expect(f.block).toBe(4);
+    f.dice.forEach((d) => (d.slot = "atk"));
+    resolveTurn(run, f);
+    nextTurn(run, f, seeded(1));
+    expect(f.block).toBe(0);
   });
 });

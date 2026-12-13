@@ -1,12 +1,12 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR,
+  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR, GILDED,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
-  cardText, cardUpPrice, claimToken, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  cardText, cardUpPrice, claimToken, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, castStorm, stormRun, thornsFor, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
@@ -191,17 +191,18 @@ function tapDie(k: number) {
   const d = f.dice[k];
   if (busy) return;
   if (d.out) {
-    say(f, `Die ${k + 1} was thrown. It's back next turn.`);
+    say(f, `Die ${k + 1} ${d.met ? "is in the meteor" : d.zap ? "went into the lightning" : "was thrown"}. It's back next turn.`);
     buzz(20);
     render();
     return;
   }
   if (!mode) {
     const group = d.chain ? f.dice.filter((x) => x.chain) : [d];
-    const shielded = group.findIndex((x) => x.dbl);
+    const shielded = group.findIndex((x) => x.dbl || x.thorn);
     if (shielded >= 0) {
-      // A die you played Shield on (and any die chained to it) stays on Guard until End turn.
-      say(f, d.dbl ? `Die ${k + 1} is shielded, so it stays on Guard until End turn.` : `Die ${k + 1} is chained to a shielded die, so it stays on Guard.`);
+      // A die you played Shield or Thorn on (and any die chained to it) stays on Guard until End turn.
+      const what = d.thorn ? "has thorns" : "is shielded";
+      say(f, d.dbl || d.thorn ? `Die ${k + 1} ${what}, so it stays on Guard until End turn.` : `Die ${k + 1} is chained to a die that stays on Guard.`);
       buzz(20);
       render();
       return;
@@ -260,6 +261,29 @@ function tapDie(k: number) {
     mode = null;
     render();
     splitFx(k);
+    return;
+  }
+  if (m.id === "storm") {
+    const ks = stormRun(f, k);
+    if (!ks) {
+      say(f, "Storm needs this die in a straight: 3 dice in a row, like 3-4-5.");
+      buzz(20);
+      render();
+      return;
+    }
+    const rects = ks.map((i) => dieEl(i)?.getBoundingClientRect());
+    const r = castStorm(f, k, m.up)!;
+    useCard(f, m.card);
+    say(f, `Storm: ${r.ks.map((i) => dieValueOf(i)).sort((a, b) => a - b).join("-")} calls lightning. It hits ${f.e.name} for ${r.dmg}.`);
+    mode = null;
+    busy = true;
+    render();
+    void stormFx(r.ks, rects, r.dmg).then(() => {
+      busy = false;
+      if (screen !== "fight") return;
+      if (r.dead) winFight();
+      else render();
+    });
     return;
   }
   if (m.id === "hurl") {
@@ -322,6 +346,10 @@ function tapDie(k: number) {
     if (d.chain) f.dice.forEach((x) => x.chain && (x.slot = "grd"));
     d.slot = "grd";
     d.dbl = true;
+  } else if (m.id === "thorn") {
+    if (d.chain) f.dice.forEach((x) => x.chain && (x.slot = "grd"));
+    d.slot = "grd";
+    d.thorn = m.up ? "up" : "base";
   } else if (m.id === "echo") {
     const r = echoRolls(d.v, m.up, () => rollFace(facesOf(run, f, d.src ?? k), rng));
     echoed = r.rolls;
@@ -338,6 +366,8 @@ function tapDie(k: number) {
       ? `${m.name}: die ${k + 1} rolled ${echoed.join(" then ")}, kept ${d.v}`
       : m.id === "shield"
         ? `${m.name}: die ${k + 1} is on Guard and blocks double.`
+        : m.id === "thorn"
+          ? `${m.name}: die ${k + 1} is on Guard with thorns. If ${f.e.name} attacks, it takes ${thornsFor([d, ...f.dice.filter((x) => x !== d)])} back.`
         : before === d.v
           ? `${m.name}: die ${k + 1} stays ${d.v}.`
           : `${m.name}: die ${k + 1} ${before} → ${d.v}`,
@@ -412,6 +442,16 @@ async function endTurn() {
     float("Blocked");
     sfx("block");
   }
+  if (res.coins) {
+    setTimeout(() => {
+      float(`+${res.coins} coin${res.coins === 1 ? "" : "s"}`, "coin");
+      sfx("coin");
+      app.querySelectorAll(".die.atk, .die.grd").forEach((el) => {
+        const k = Number((el as HTMLElement).dataset.die);
+        if (f.dice[k]?.v === 1) pulse(el, "goldflash");
+      });
+    }, 250);
+  }
   if (res.charged && !res.enemyDead) {
     setTimeout(() => {
       float(f.charge! >= METEOR.need ? "Meteor ready!" : `+${res.charged} charge`, "charge");
@@ -448,6 +488,23 @@ async function endTurn() {
   } else {
     pulse(app.querySelector("#foe"), "glow");
     sfx("guard");
+  }
+  if (res.anchored) setTimeout(() => float(`+${res.anchored} block next turn`, "anchor"), 520);
+  if (res.thorns) {
+    await wait(320);
+    if (gone()) return;
+    app.querySelectorAll(".die.thorny").forEach((el) => pulse(el, "thornin"));
+    sfx("slam");
+    buzz(45);
+    float(`-${res.thorns} Thorns`, "thorn");
+    pulse(app.querySelector("#foe"), "jolt");
+    if (res.thornKill) {
+      await wait(600);
+      if (gone()) return;
+      busy = false;
+      winFight();
+      return;
+    }
   }
   if (res.playerDead) {
     await wait(500);
@@ -950,6 +1007,49 @@ function splitFx(k: number) {
 }
 
 /** Throw: a copy of the die arcs into the enemy, spinning, then the enemy jolts and the damage pops up. */
+/** Storm: the straight's dice crackle, then a lightning bolt drops onto the enemy. */
+async function stormFx(ks: number[], rects: (DOMRect | undefined)[], dmg: number) {
+  const foe = app.querySelector<HTMLElement>("#foe");
+  ks.forEach((i) => pulse(dieEl(i), "crackle"));
+  sfx("flip");
+  const still = reducedMotion() || !foe;
+  if (!still) {
+    await wait(260);
+    const b = foe.getBoundingClientRect();
+    const x = b.left + b.width / 2;
+    const y = b.top + b.height / 2;
+    // The bolt starts above the screen and zigzags down to the enemy, branching from each die's spot.
+    const pts = [0, 0.2, 0.38, 0.55, 0.72, 0.88, 1].map((t, i) => `${(i % 2 ? 1 : -1) * (i === 0 || i === 6 ? 0 : 18)},${(t * 100).toFixed(0)}`).join(" ");
+    const bolt = document.createElement("div");
+    bolt.className = "bolt";
+    Object.assign(bolt.style, { left: `${x}px`, height: `${Math.max(60, y)}px` });
+    bolt.innerHTML = `<svg viewBox="-30 0 60 100" preserveAspectRatio="none"><polyline points="${pts}" /></svg>`;
+    document.body.appendChild(bolt);
+    rects.forEach((r) => {
+      if (!r) return;
+      const spark = document.createElement("div");
+      spark.className = "spark";
+      Object.assign(spark.style, { left: `${r.left + r.width / 2}px`, top: `${r.top + r.height / 2}px` });
+      document.body.appendChild(spark);
+      setTimeout(() => spark.remove(), 500);
+    });
+    const flash = document.createElement("div");
+    flash.className = "stormflash";
+    document.body.appendChild(flash);
+    pulse(app, "hurtshake");
+    setTimeout(() => {
+      bolt.remove();
+      flash.remove();
+    }, 520);
+  }
+  if (!app.querySelector("#foe")) return;
+  float(`-${dmg}`, "storm");
+  sfx("hit");
+  buzz([30, 30, 60]);
+  pulse(app.querySelector("#foe"), "jolt");
+  await wait(still ? 450 : 620);
+}
+
 /** Call meteor: the dice smash together into a fireball that crashes into the enemy. */
 async function meteorTap() {
   if (busy || !meteorReady(run, f)) return;
@@ -1093,6 +1193,10 @@ function faceFx(card: CardId, k: number, change = 0, from?: number) {
     case "shield":
       sfx("guard");
       return pulse(el, "glow");
+    case "thorn":
+      sfx("guard");
+      buzz(25);
+      return pulse(el, "thornin");
     case "echo":
       sfx("roll");
       return rollDice([k]);
@@ -1114,20 +1218,22 @@ function hint() {
   if (mode.id === "split") return "Split: tap a die showing 2 or more.";
   if (mode.id === "smelt") return mode.step === 0 ? "Smelt: tap the die to keep." : "Smelt: now tap the die to melt into it.";
   if (mode.id === "hurl") return "Throw: tap a die to throw at the enemy.";
+  if (mode.id === "storm") return "Storm: tap a die in a straight, like 3-4-5.";
+  if (mode.id === "thorn") return "Thorn: tap a die to put on Guard with thorns.";
   return `${mode.name}: tap a die.`;
 }
 
 function dieHTML(d: Fight["dice"][number], k: number) {
   const target = (mode?.id === "copy" || mode?.id === "smelt") && mode.step === 1 && mode.target === k;
   const src = d.half ? -1 : (d.src ?? k); // a split-off die has no faces of its own to mark as scorched
-  const cls = ["die", d.slot, d.lock ? "locked" : "", d.chain ? "chained" : "", target ? "target" : "", d.out ? "out" : "", d.half ? "half" : "", d.molten ? "molten" : ""].join(" ");
+  const cls = ["die", d.slot, d.lock ? "locked" : "", d.chain ? "chained" : "", target ? "target" : "", d.out ? "out" : "", d.half ? "half" : "", d.molten ? "molten" : "", d.thorn ? "thorny" : "", d.zap ? "zapped" : ""].join(" ");
   const cells = d.v > 6 ? `<span class="num">${d.v}</span>` : Array.from({ length: 9 }, (_, i) => ((PIPS[d.v] ?? []).includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
   const quenched = d.q && d.v === 6;
   // Faces the Forge Tyrant turned into a 1 this fight, shown as e.g. "6→1".
   const burnt = src < 0 ? [] : (f.faces?.[src] ?? []).map((v, j) => (v !== run.dice[src]?.[j] ? run.dice[src][j] : 0)).filter(Boolean);
-  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${burnt.length ? ", scorched" : ""}, ${d.met ? "in the meteor" : d.out ? "thrown" : d.slot === "atk" ? "attack" : "guard"}${d.half ? ", split off" : ""}${d.molten ? `, molten${d.v > 6 && d.slot === "atk" ? `, adds ${Math.min(BURN.perDie, d.v - 6)} Burn` : ""}` : ""}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
-  const tag = d.met ? "METEOR" : d.out ? "THROWN" : d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
-  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${d.half ? '<span class="mark half">SPLIT</span>' : ""}${d.molten ? `<span class="mark molten">${d.v > 6 && d.slot === "atk" && !d.out ? `+${Math.min(BURN.perDie, d.v - 6)} BURN` : "MOLTEN"}</span>` : ""}${quenched ? '<span class="mark q">=4</span>' : ""}${burnt.length ? `<span class="mark burnt">${burnt.join(",")}\u21921</span>` : ""}<span class="tag">${tag}</span></button>`;
+  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${burnt.length ? ", scorched" : ""}, ${d.met ? "in the meteor" : d.zap ? "used by Storm" : d.out ? "thrown" : d.slot === "atk" ? "attack" : "guard"}${d.half ? ", split off" : ""}${d.thorn ? ", thorns" : ""}${d.molten ? `, molten${d.v > 6 && d.slot === "atk" ? `, adds ${Math.min(BURN.perDie, d.v - 6)} Burn` : ""}` : ""}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
+  const tag = d.met ? "METEOR" : d.zap ? "STORM" : d.out ? "THROWN" : d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
+  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${d.half ? '<span class="mark half">SPLIT</span>' : ""}${d.thorn && !d.out ? '<span class="mark thorn">THORN</span>' : ""}${d.molten ? `<span class="mark molten">${d.v > 6 && d.slot === "atk" && !d.out ? `+${Math.min(BURN.perDie, d.v - 6)} BURN` : "MOLTEN"}</span>` : ""}${quenched ? '<span class="mark q">=4</span>' : ""}${burnt.length ? `<span class="mark burnt">${burnt.join(",")}\u21921</span>` : ""}<span class="tag">${tag}</span></button>`;
 }
 
 const countOf = (a: DeckCard[]) => {
@@ -1303,6 +1409,18 @@ function meteorHTML() {
   return `<div class="meteor${ready ? " ready" : ""}" id="meteorbox"><div class="row"><span class="small"><b class="mname">Meteor</b> charge</span><span class="mpips" aria-label="Meteor charge ${c} of ${METEOR.need}">${pips}<b class="small">${c}/${METEOR.need}</b></span></div>${rebuild}${body}</div>`;
 }
 
+/** The small line under Guard: anchored block, thorns, a doubled die, or the default. */
+function guardNote() {
+  const bits: string[] = [];
+  if (f.carried) bits.push(`includes ${f.carried} anchored`);
+  const th = thornsFor(f.dice);
+  if (th) bits.push(`thorns hit back ${th}`);
+  if (f.dice.some((d) => d.dbl && d.slot === "grd" && !d.out)) bits.push("includes a doubled die");
+  return bits.length ? bits.join(" · ") : "blocks enemy damage";
+}
+
+const dieValueOf = (i: number) => f.dice[i].v;
+
 function fightHTML() {
   const e = f.e;
   const [kind, amt] = f.e.moves[f.e.turn % f.e.moves.length];
@@ -1323,8 +1441,8 @@ function fightHTML() {
   <div class="dice ${["", "", "", "", "four", "five"][f.dice.length] ?? "five"}">${f.dice.map(dieHTML).join("")}</div>
   <div class="totals">
     <div class="tot a"><span class="small">Attack</span><b>${A.t}</b><span class="small">${A.bonus ? `includes +${A.bonus} match bonus` : "match faces for a bonus"}${burnFor(f.dice) ? ` · +${burnFor(f.dice)} Burn` : ""}</span></div>
-    <div class="tot g"><span class="small">Guard</span><b>${guardTotal(f.dice, run.skin)}</b><span class="small">${f.dice.some((d) => d.dbl && d.slot === "grd") ? "includes a doubled die" : "blocks enemy damage"}</span></div>
-  </div>${run.skin === "meteor" ? meteorHTML() : run.skin !== "bone" ? `<p class="small skinline"><b>${SKINS[run.skin].n} skin:</b> ${SKINS[run.skin].b}</p>` : ""}
+    <div class="tot g"><span class="small">Guard</span><b>${guardTotal(f.dice, run.skin) + (f.carried ?? 0)}</b><span class="small">${guardNote()}</span></div>
+  </div>${run.skin === "meteor" ? meteorHTML() : run.skin !== "bone" ? `<p class="small skinline"><b>${SKINS[run.skin].n} skin:</b> ${SKINS[run.skin].b}${run.skin === "gilded" ? ` <b class="goldnow">${f.gold ?? 0} of ${GILDED.perFight} this fight.</b>` : ""}</p>` : ""}
   <div class="hint">${hint()}${mode?.used ? ' <button class="btn ghost" id="done" style="width:auto;padding:8px 14px;font-size:14px;min-height:36px">Done</button>' : ""}</div>
   <div class="row small"><span>Hand</span><span>Plays left: ${f.plays}</span></div>
   <div class="hand">${f.hand

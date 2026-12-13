@@ -23,6 +23,8 @@ export const CARDS = {
   echo: { n: "Echo", t: "Free: reroll a die, keep the higher", u: "Free: roll a die twice more, keep the highest", freeBase: true },
   split: { n: "Split", t: "Break a die in two, like a 6 into 3 and 3. The extra die lasts this turn", u: "Break a die in two, like a 6 into 3 and 3. Free: uses no play", free: true },
   smelt: { n: "Smelt", t: "Melt two dice into one molten die. Each point over 6 adds 1 Burn, up to 4", u: "Melt two dice into one molten die, Burn for each point over 6. Free: uses no play", free: true },
+  thorn: { n: "Thorn", t: "Put a die on Guard with thorns. If the enemy attacks, it takes the die's number back, double if another Guard die matches", u: "Thorns on a Guard die: if the enemy attacks, it takes the die's number +3 back, double on a match" },
+  storm: { n: "Storm", t: "Tap a die in a straight, like 3-4-5. Lightning hits for triple the top number, through block. Those 3 dice sit out", u: "Tap a die in a straight. Lightning hits for triple the top number +4, through block. Those 3 dice sit out" },
   hurl: { n: "Throw", t: "Throw a die at the enemy now for double its number. It sits out this turn", u: "Throw a die at the enemy now for double its number +3. It sits out this turn" },
 } satisfies Record<string, CardDef>;
 
@@ -32,12 +34,15 @@ export type DeckCard = CardId | `${CardId}+`;
 
 export const STARTER: DeckCard[] = ["nudgeUp", "nudgeDown", "flip", "flip", "hammer", "shield", "pebble", "pebble"];
 /** Pebble is a weak starter-only card: it never shows up as a reward or in the shop. */
-export const REWARDS: CardId[] = ["nudgeUp", "nudgeDown", "flip", "reroll", "copy", "hammer", "shield", "hone", "echo", "split", "hurl", "smelt"];
+export const REWARDS: CardId[] = ["nudgeUp", "nudgeDown", "flip", "reroll", "copy", "hammer", "shield", "hone", "echo", "split", "hurl", "smelt", "thorn", "storm"];
 /** Split: you can have at most this many dice at once. Throw: damage is the die's number times mult (+upBonus when upgraded). */
 export const SPLIT = { maxDice: 5 };
 export const HURL = { mult: 2, upBonus: 3 };
 /** Smelt and Burn: a molten die can reach maxDie. Each point over 6 on an Attack molten die adds 1 Burn (cap per die), and Burn stacks up to max. */
 export const BURN = { perDie: 4, max: 6, maxDie: 12 };
+/** Thorn: upgraded thorns hit back for upBonus more. Storm: lightning is mult x the straight's top number (+upBonus when upgraded). */
+export const THORN = { upBonus: 3 };
+export const STORM = { mult: 3, upBonus: 4, len: 3 };
 
 export type MoveKind = "atk" | "grd";
 export type Move = readonly [MoveKind, number];
@@ -131,6 +136,8 @@ export const SKINS = {
   toxic: { n: "Toxic", bg: "#9be36b", ink: "#13260a", sh: "#62a83c", b: "Each 1 or 2 adds 2 poison. It hits next turn, ignores block, then clears." },
   healing: { n: "Overshield", bg: "#ffc2d6", ink: "#3a0f1e", sh: "#d98aa6", b: "Heal 2 on perfect block." },
   frost: { n: "Frost", bg: "#c4e3f6", ink: "#0f2433", sh: "#8db6d1", b: "Each Guard die blocks 1 extra." },
+  gilded: { n: "Gilded", bg: "#f3cf6a", ink: "#2e2104", sh: "#c79a2a", b: "Each 1 you roll gives 1 coin at End turn, up to 3 coins a fight." },
+  anchor: { n: "Anchor", bg: "#9fb3c4", ink: "#101b26", sh: "#6f8598", b: "Guard over 3 carries over: half of the extra stays as block next turn." },
   meteor: { n: "Meteor", bg: "#ffb877", ink: "#2b0f02", sh: "#d9783a", b: "Each 6 on Attack adds 1 charge. At 4 charge, call a meteor: all your dice hit for triple. Your dice come back over the next 2 turns." },
 } satisfies Record<string, SkinDef>;
 
@@ -138,6 +145,9 @@ export type SkinId = keyof typeof SKINS;
 
 /** Meteor skin: 6s on Attack charge it; the meteor hits for mult x all your dice. Charge resets each fight. */
 export const METEOR = { need: 4, mult: 3 };
+/** Gilded skin: coins from 1s, capped per fight. Anchor skin: Guard above `over` carries half into next turn. */
+export const GILDED = { perFight: 3 };
+export const ANCHOR = { over: 3 };
 
 export const SKIN_BONUS = { toxicPoison: 2, overshieldHeal: 2, frostBlock: 1 };
 

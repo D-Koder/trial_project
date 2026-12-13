@@ -1,7 +1,7 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
   ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
-  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, STARTER,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, GILDED, ANCHOR, STARTER,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
@@ -171,6 +171,8 @@ export interface Die {
   half?: boolean; // Split: the extra die, gone next turn
   out?: boolean; // Throw: thrown at the enemy, sits out this turn
   met?: boolean; // Meteor: smashed into the meteor, sits out this turn
+  zap?: boolean; // Storm: used in a lightning strike, sits out this turn
+  thorn?: "base" | "up"; // Thorn: hits back if the enemy attacks this turn
   molten?: boolean; // Smelt: two dice melted into one; can go past 6
 }
 
@@ -201,6 +203,9 @@ export interface Fight {
   charge?: number; // Meteor skin: 6s rolled on Attack this fight
   reb?: number; // Meteor skin: turns left before all dice are back
   back?: number; // Meteor skin: dice you have this turn while they rebuild
+  gold?: number; // Gilded skin: coins earned from 1s this fight
+  anchor?: number; // Anchor skin: block carried into the next turn
+  carried?: number; // Anchor skin: block carried into this turn (for the Guard total)
 }
 
 /** Something an enemy ability did at the start of a turn. */
@@ -249,7 +254,9 @@ export const playsFor = (run: Run, f: Fight) => CONFIG.plays + (quickNow(run, f)
 
 /** Roll dice, lock one on the boss, and draw back up to a full hand. */
 export function startTurn(run: Run, f: Fight, rng: Rng) {
-  f.block = 0;
+  f.block = f.anchor ?? 0; // Anchor skin: block carried from last turn
+  f.carried = f.block;
+  f.anchor = 0;
   f.plays = playsFor(run, f);
   f.events = [];
   if (tyrantTurn(f)) scorch(run, f);
@@ -452,7 +459,61 @@ export interface TurnResult {
   healed: number;
   poisonDue: number; // poison that hits before the next turn
   charged: number; // Meteor skin: charge gained this turn
+  thorns: number; // Thorn: damage hit back
+  thornKill: boolean; // the thorns finished the enemy
+  coins: number; // Gilded skin: coins from 1s
+  anchored: number; // Anchor skin: block carried into next turn
   lines: string[];
+}
+
+/** Thorn: each thorned Guard die hits back for its number (+bonus when upgraded), double if another Guard die shows the same number. */
+export function thornsFor(dice: Die[], upBonus = THORN.upBonus) {
+  const grd = dice.filter((d) => d.slot === "grd" && !d.out);
+  return grd
+    .filter((d) => d.thorn)
+    .reduce((n, d) => {
+      const hit = dieValue(d) + (d.thorn === "up" ? upBonus : 0);
+      return n + (grd.some((x) => x !== d && dieValue(x) === dieValue(d)) ? hit * 2 : hit);
+    }, 0);
+}
+
+/** Storm: the highest straight of STORM.len dice in a row that uses die k, as die indices (k included), or null.
+ *  Thrown, molten and smashed dice can't be in it. */
+export function stormRun(f: Fight, k: number): number[] | null {
+  const ok = (d: Die) => !d.out && !d.molten;
+  const d = f.dice[k];
+  if (!d || !ok(d)) return null;
+  const v = dieValue(d);
+  for (let top = Math.min(6, v + STORM.len - 1); top - STORM.len + 1 >= 1 && top >= v; top--) {
+    const used = new Set([k]);
+    let good = true;
+    for (let x = top - STORM.len + 1; x <= top; x++) {
+      if (x === v) continue;
+      const j = f.dice.findIndex((y, i) => !used.has(i) && ok(y) && dieValue(y) === x);
+      if (j < 0) {
+        good = false;
+        break;
+      }
+      used.add(j);
+    }
+    if (good) return [...used].sort((a, b) => a - b);
+  }
+  return null;
+}
+
+/** Storm: lightning hits for mult x the straight's top number (+upBonus when upgraded), through block. The straight's dice sit out. */
+export function castStorm(f: Fight, k: number, up: boolean) {
+  const ks = stormRun(f, k);
+  if (!ks) return null;
+  const top = Math.max(...ks.map((i) => dieValue(f.dice[i])));
+  const dmg = top * STORM.mult + (up ? STORM.upBonus : 0);
+  f.e.hpNow = Math.max(0, f.e.hpNow - dmg);
+  f.hit = (f.hit ?? 0) + dmg;
+  ks.forEach((i) => {
+    f.dice[i].out = true;
+    f.dice[i].zap = true;
+  });
+  return { ks, top, dmg, dead: f.e.hpNow <= 0 };
 }
 
 /** Meteor skin: 6s on your Attack dice. A molten die counts one per 6 it holds (a 12 is two). */
@@ -491,7 +552,7 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
   e.block = Math.max(0, e.block - t);
   e.hpNow -= dmg;
   const lines = [f.dice.length && f.dice.every((d) => d.met) ? `Your dice are in the meteor, so none guard this turn.` : `You hit ${e.name} for ${dmg}.`];
-  const res: TurnResult = { dmg, enemyDead: false, playerDead: false, healed: 0, poisonDue: 0, charged: 0, lines };
+  const res: TurnResult = { dmg, enemyDead: false, playerDead: false, healed: 0, poisonDue: 0, charged: 0, thorns: 0, thornKill: false, coins: 0, anchored: 0, lines };
   if (e.hpNow <= 0) {
     e.hpNow = 0;
     res.enemyDead = true;
@@ -513,7 +574,22 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
     e.poison += added;
     lines.push(`You add ${added} poison.`);
   }
-  f.block += guardTotal(f.dice, run.skin);
+  const guard = guardTotal(f.dice, run.skin);
+  f.block += guard;
+  if (run.skin === "anchor" && guard > ANCHOR.over) {
+    f.anchor = Math.floor((guard - ANCHOR.over) / 2);
+    res.anchored = f.anchor;
+    if (f.anchor) lines.push(`Anchor: ${f.anchor} block carries into next turn.`);
+  }
+  if (run.skin === "gilded") {
+    const got = Math.min(f.dice.filter((d) => !d.out && dieValue(d) === 1).length, GILDED.perFight - (f.gold ?? 0));
+    if (got > 0) {
+      f.gold = (f.gold ?? 0) + got;
+      run.coins += got;
+      res.coins = got;
+      lines.push(`Gilded: your 1s give ${got} coin${got === 1 ? "" : "s"}.`);
+    }
+  }
   const [kind, amt] = enemyMove(f);
   let perfect = false;
   if (kind === "atk") {
@@ -535,6 +611,17 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
     run.hp = 0;
     res.playerDead = true;
     return res;
+  }
+  if (kind === "atk") {
+    res.thorns = thornsFor(f.dice, THORN.upBonus);
+    if (res.thorns) {
+      e.hpNow = Math.max(0, e.hpNow - res.thorns);
+      lines.push(`Thorns hit ${e.name} back for ${res.thorns}.`);
+      if (e.hpNow <= 0) {
+        res.thornKill = true;
+        return res;
+      }
+    }
   }
   if (run.skin === "healing" && perfect) {
     res.healed = Math.max(0, Math.min(SKIN_BONUS.overshieldHeal, maxHp(run) - run.hp));

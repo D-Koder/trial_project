@@ -6,7 +6,7 @@ import {
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
-  cardText, cardUpPrice, claimToken, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, castStorm, stormRun, thornsFor, releaseGravity, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  cardText, cardUpPrice, claimToken, winTokens, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, castStorm, stormRun, thornsFor, releaseGravity, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
@@ -782,8 +782,9 @@ function levelPanel() {
   const next = levels.top >= LEVELS.length
     ? "You've opened every level. Nice forging!"
     : `Win ${plural(LEVEL.winsToOpen - levels.wins, "more run")} on Level ${levels.top} to open Level ${levels.top + 1}.`;
+  const pay = winTokens(lv);
   return `<div class="panel levels"><p class="small sub">Forge Level</p><div class="chips">${chips}</div>
-  ${lv === 1 ? `<p class="small">${LEVELS[0]}</p>` : `<ul class="twists">${twists}</ul>`}<p class="small">${next}</p></div>`;
+  ${lv === 1 ? `<p class="small">${LEVELS[0]}</p>` : `<ul class="twists">${twists}</ul>`}<p class="small"><span class="pill tok">A win pays ${plural(pay, "token")}</span> A loss pays 1.</p><p class="small">${next}</p></div>`;
 }
 
 // ---------- Vending Machine ----------
@@ -1487,18 +1488,19 @@ function rewardHTML() {
 }
 
 function endHTML() {
-  if (claimToken(run)) {
-    tokens++;
+  const won = screen === "win";
+  const got = claimToken(run, won);
+  if (got) {
+    tokens += got;
     store.set("csd_tokens", tokens);
   }
-  const won = screen === "win";
+  const earned = run.earned ?? 1;
   if (won && !demo) {
-    const up = levelWin(levels, run, rng);
+    const up = levelWin(levels, run);
     store.set(LVL, levels);
     if (up) {
-      tokens += up.tokens;
-      store.set("csd_tokens", tokens);
-      levelMsg = `Level ${up.opened} is open!${up.tokens ? ` You got ${plural(up.tokens, "bonus run token")}.` : ""} It's picked for your next run.`;
+      const pay = winTokens(up.opened);
+      levelMsg = `Level ${up.opened} is open! It's picked for your next run.${pay > winTokens(up.opened - 1) ? ` Wins there pay ${plural(pay, "run token")}.` : ""}`;
       setTimeout(() => sfx("win"), 700);
     }
   }
@@ -1511,7 +1513,7 @@ function endHTML() {
     : run.gaveUp ? `You gave up in fight ${run.fight + 1} of ${ENEMIES.length}.` : `You fell in fight ${run.fight + 1} of ${ENEMIES.length}.`;
   const tok = run.gaveUp
     ? `A run you give up earns no token. You have ${plural(tokens, "token")}.`
-    : `You earned 1 run token. You have ${tokens}. Spend tokens on Unlocks before your next fight 1, or 1 at the forge to reset the shop.`;
+    : `You earned ${plural(earned, "run token")}${won && earned > 1 ? ` for a Level ${levelOf(run)} win` : ""}. You have ${tokens}. Spend tokens on Unlocks before your next fight 1, or 1 at the forge to reset the shop.`;
   return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : run.gaveUp ? "Run ended" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">${tok}</p>${run.practice ? '<p class="small">Practice runs aren\'t counted in your run stats.</p>' : ""}</div>${levelMsg ? `<div class="panel lvlup"><p class="name">Level up</p><p class="small">${levelMsg}</p></div>` : won && !run.practice && levelOf(run) === levels.top && levels.top < LEVELS.length ? `<p class="small">Level ${levels.top}: ${levels.wins} of ${LEVEL.winsToOpen} wins toward Level ${levels.top + 1}.</p>` : ""}<button class="btn" id="again">Start a new run</button><button class="btn ghost" id="stats">Run stats</button>`;
 }
 
@@ -1550,9 +1552,9 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
   <li>The Meteor skin charges from 6s on your Attack dice (a molten 12 counts as two). At 4 charge, Call meteor: all your dice hit for triple, minus the enemy's block. You get no Guard that turn, and your dice come back over the next 2 turns: 1, then 2, then all. Charge resets each fight.</li>
   <li>Smelt melts two dice into one molten die, which can go past 6. A molten die on Attack adds 1 Burn for each point over 6. Burn hits the enemy at each End turn, ignores block, then drops by 1.</li>
-  <li>Forge Levels make runs harder. Pick a level before fight 1. Each level adds one twist and keeps the ones below it. Win 3 runs on your highest level to open the next. Opening Level 3 gives 2 bonus run tokens, Level 6 gives 3, and Level 8 gives 2 or 3.</li>
+  <li>Forge Levels make runs harder. Pick a level before fight 1. Each level adds one twist and keeps the ones below it. Win 3 runs on your highest level to open the next. A won run pays more tokens at higher levels: 2 from Level 3, 3 from Level 6, and 5 at Level 8. A lost run always pays 1.</li>
   <li>From Level 2, a Vending Machine shows up after a fight in about half of runs. It holds 2 upgraded cards. Take one for 6 HP, or walk away.</li>
-  <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
+  <li>Every run you finish, won or lost, gives at least 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
 </ul><button class="deckbtn" id="tutor" style="margin-top:8px">Play the tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
 /** Meteor skin: the charge meter, rebuild note and the Call meteor button. */

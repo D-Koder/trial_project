@@ -1,7 +1,7 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
   ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
-  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, HORIZON, GILDED, ANCHOR, STARTER, LEVEL, LEVELS, LEVEL_TOKENS, VENDING,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, HORIZON, GILDED, ANCHOR, STARTER, LEVEL, LEVELS, WIN_TOKENS, VENDING,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
@@ -71,6 +71,7 @@ export interface Run {
   vendAt?: number; // the Vending Machine shows after this fight index (none: no machine this run)
   vend?: DeckCard[]; // what the Vending Machine holds while it's open
   levelDone?: boolean; // true once this run's win is counted toward the next level
+  earned?: number; // run tokens this run paid when it ended
 }
 
 export const maxHp = (run: Run) => run.maxHp ?? CONFIG.hp;
@@ -134,9 +135,9 @@ export const emptyLevels = (): LevelMeta => ({ top: 1, wins: 0, pick: 1 });
 
 /**
  * Count a won run toward the next level, once. Only wins on your highest open level count,
- * and never practice runs. Returns the level just opened (if any) and the tokens it gave.
+ * and never practice runs. Returns the level just opened, if any.
  */
-export function levelWin(m: LevelMeta, run: Run, rng: Rng): { opened: number; tokens: number } | null {
+export function levelWin(m: LevelMeta, run: Run): { opened: number } | null {
   if (run.levelDone || run.practice) return null;
   run.levelDone = true;
   if (levelOf(run) !== m.top || m.top >= LEVELS.length) return null;
@@ -145,8 +146,7 @@ export function levelWin(m: LevelMeta, run: Run, rng: Rng): { opened: number; to
   m.top++;
   m.wins = 0;
   m.pick = m.top;
-  const [lo, hi] = LEVEL_TOKENS[m.top] ?? [0, 0];
-  return { opened: m.top, tokens: lo + Math.floor(rng() * (hi - lo + 1)) };
+  return { opened: m.top };
 }
 
 // ---------- Vending Machine ----------
@@ -862,11 +862,18 @@ export function removeCard(run: Run, id: DeckCard): ForgeResult {
   return { ok: true, msg: `Removed 1 ${cardName(id)}.` };
 }
 
-/** One run token per finished run, won or lost. Returns true the first time only. */
-export function claimToken(run: Run): boolean {
-  if (run.tokenGiven) return false;
+/** Run tokens a won run pays at this level (2 from level 3, 3 from 6, 5 at 8). */
+export const winTokens = (level: number) => (WIN_TOKENS.find(([l]) => level >= l) ?? [1, 1])[1];
+
+/** Tokens for a finished run: a win pays by level, a loss 1, a run you give up 0. Practice wins pay 1. */
+export const tokensFor = (run: Run, won: boolean) => (run.gaveUp ? 0 : won && !run.practice ? winTokens(levelOf(run)) : 1);
+
+/** Pay a finished run's tokens. Returns how many, and 0 after the first time. */
+export function claimToken(run: Run, won = false): number {
+  if (run.tokenGiven) return 0;
   run.tokenGiven = true;
-  return true;
+  run.earned = tokensFor(run, won);
+  return run.earned;
 }
 
 // ---------- Run stats ----------

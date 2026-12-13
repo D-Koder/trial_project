@@ -228,8 +228,8 @@ export const LEVEL = {
   bossHp: 0.15, // level 8
   bossHit: 0, // level 8: extra boss attack (off; the HP is enough)
 };
-/** Run tokens for opening these levels, once each: [fewest, most]. */
-export const LEVEL_TOKENS: Record<number, [number, number]> = { 3: [2, 2], 6: [3, 3], 8: [2, 3] };
+/** Run tokens for a won run, from this level up. A lost run always gives 1, a run you give up 0. */
+export const WIN_TOKENS: [level: number, tokens: number][] = [[8, 5], [6, 3], [3, 2], [1, 1]];
 
 /** The Vending Machine: from level 2, after one of fights 1 to 4 in about half of runs. */
 export const VENDING = { from: 2, chance: 0.5, after: [0, 1, 2, 3], show: 2, hp: 6 };

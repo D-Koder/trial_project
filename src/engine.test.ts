@@ -7,7 +7,7 @@ import {
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
   applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie, smeltDice, burnFor, applyBurn,
   callMeteor, meteorReady, meteorRaw, sixesFor, thornsFor, stormRun, castStorm, releaseGravity,
-  levelled, levelWin, emptyLevels, vendNow, stockVend, buyVend, sparePrice,
+  levelled, levelWin, emptyLevels, vendNow, stockVend, buyVend, sparePrice, winTokens, tokensFor,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -186,8 +186,8 @@ describe("forge prices", () => {
 
 it("a run gives exactly 1 token", () => {
   const run = createRun(seeded(1));
-  expect(claimToken(run)).toBe(true);
-  expect(claimToken(run)).toBe(false);
+  expect(claimToken(run)).toBe(1);
+  expect(claimToken(run)).toBe(0);
   expect(run.deck).toEqual(STARTER);
 });
 
@@ -826,35 +826,50 @@ describe("Forge Levels", () => {
     expect(b.moves).toEqual(boss.moves);
   });
 
-  it("3 wins on the top level open the next, with tokens at 3, 6 and 8", () => {
+  it("3 wins on the top level open the next", () => {
     const m = emptyLevels();
-    const won = (lv: number) => levelWin(m, at(lv), seeded(1));
+    const won = (lv: number) => levelWin(m, at(lv));
     expect(won(1)).toBeNull();
     expect(won(1)).toBeNull();
-    expect(won(1)).toEqual({ opened: 2, tokens: 0 });
+    expect(won(1)).toEqual({ opened: 2 });
     expect(m).toEqual({ top: 2, wins: 0, pick: 2 });
     won(1); // a lower level doesn't count
     expect(m.wins).toBe(0);
     won(2); won(2);
-    expect(won(2)).toEqual({ opened: 3, tokens: 2 });
-    m.top = 5; m.wins = 2;
-    expect(won(5)).toEqual({ opened: 6, tokens: 3 });
-    m.top = 7; m.wins = 2;
-    const t = won(7)!.tokens;
-    expect(t === 2 || t === 3).toBe(true);
-    m.wins = 2;
+    expect(won(2)).toEqual({ opened: 3 });
+    m.top = 8; m.wins = 2;
     expect(won(8)).toBeNull(); // nothing past level 8
   });
 
   it("a run's win counts once, and practice runs don't count", () => {
     const m = emptyLevels(), r = at(1);
-    levelWin(m, r, seeded(1));
-    levelWin(m, r, seeded(1));
+    levelWin(m, r);
+    levelWin(m, r);
     expect(m.wins).toBe(1);
     const p = at(1);
     p.practice = true;
-    levelWin(m, p, seeded(1));
+    levelWin(m, p);
     expect(m.wins).toBe(1);
+  });
+});
+
+describe("Run tokens by level", () => {
+  it("a win pays 1 at levels 1-2, 2 at 3-5, 3 at 6-7 and 5 at 8", () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map(winTokens)).toEqual([1, 1, 2, 2, 2, 3, 3, 5]);
+  });
+
+  it("a loss pays 1, giving up 0, a practice win 1, and only once", () => {
+    const r = createRun(seeded(1), 8);
+    expect(tokensFor(r, false)).toBe(1);
+    expect(claimToken(r, true)).toBe(5);
+    expect(r.earned).toBe(5);
+    expect(claimToken(r, true)).toBe(0);
+    const g = createRun(seeded(1), 8);
+    g.gaveUp = true;
+    expect(claimToken(g, false)).toBe(0);
+    const p = createRun(seeded(1), 6);
+    p.practice = true;
+    expect(tokensFor(p, true)).toBe(1);
   });
 });
 

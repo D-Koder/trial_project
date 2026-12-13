@@ -196,6 +196,7 @@ ul.perks li{margin:2px 0}
 .spot-block{position:relative;z-index:45}
 .spot-veil{position:absolute;inset:0;z-index:1;background:#000a;border-radius:inherit}
 .spot{position:relative;z-index:2}
+.spot-block.spot{z-index:45}
 .spot.act{animation:spotpulse 1.1s ease-in-out infinite}
 .die.spot.act,.card.spot.act,.btn.spot.act,.deckbtn.spot.act{box-shadow:0 0 0 4px #fff,0 0 22px 8px var(--ember)}
 @keyframes spotpulse{50%{transform:scale(1.04)}}

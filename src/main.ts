@@ -1247,7 +1247,7 @@ const TUT: Step[] = [
   },
   {
     spot: () => ".hand",
-    text: () => `Now for the fun part: cards! Each one tweaks a die. You get <b>${f.plays}</b> plays a turn. Press and hold a card to read it.`,
+    text: () => `Now for the fun part: cards! Each one tweaks a die. You get <b>${f.plays}</b> plays a turn.`,
   },
   {
     spot: () => `[data-card="${handAt("nudgeUp")}"]`,

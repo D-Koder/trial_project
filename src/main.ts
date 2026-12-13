@@ -1223,76 +1223,62 @@ const handAt = (id: CardId) => f.hand.findIndex((c) => base(c) === id);
 const guardNow = () => guardTotal(f.dice, run.skin);
 const blockLine = () => {
   const g = guardNow(), hit = foeHit();
-  return g >= hit ? `That blocks <b>all ${hit}</b> of its damage.` : `That blocks ${g} of its ${hit} damage, so ${hit - g} would still hit you.`;
+  return g >= hit ? `That blocks <b>all ${hit}</b> of its damage. Nice!` : `That blocks ${g} of its ${hit} damage, so ${hit - g} still gets through. Not bad!`;
 };
 let tutTurn = 0;
 
 const TUT: Step[] = [
   {
     spot: () => "#foe",
-    text: () => `This is your enemy, <b>${f.e.name}</b>. Bring its HP bar to 0 to win the fight.`,
-  },
-  {
-    spot: () => "#intent",
-    text: () => {
-      const [k, n] = enemyMove(f);
-      return k === "atk" ? `This tag shows its next move. When you end your turn, it will <b>attack you for ${n}</b>.` : `This tag shows its next move. When you end your turn, it will <b>guard ${n}</b>.`;
-    },
+    text: () => `Hey, welcome in! Meet <b>${f.e.name}</b>, your first enemy. Knock its HP bar down to 0 and you win.`,
   },
   {
     spot: () => ".dice",
-    text: () => `These are your ${f.dice.length} dice. <b>Orange dice attack.</b> Their numbers add up to your damage.`,
-  },
-  {
-    spot: () => ".totals",
-    text: () => {
-      const a = attackTotal(f.dice);
-      return `Your Attack is <b>${a.t}</b>${a.bonus ? `. Dice showing the same number add a bonus: +${a.bonus} here` : ""}. Guard is <b>0</b>, so nothing blocks the enemy yet.`;
-    },
+    text: () => `These are your dice. Right now they hit for <b>${attackTotal(f.dice).t}</b>. Matching numbers get a bonus, so two 5s are a sweet start.`,
   },
   {
     spot: () => `[data-die="${TUT_GUARD}"]`,
-    text: () => `<b>Tap this die</b> to switch it to Guard. Blue dice block damage instead of attacking.`,
+    text: () => `Let's play it safe. <b>Tap this die</b> to switch it to Guard. Blue dice block hits instead of dealing them.`,
     done: () => f.dice[TUT_GUARD]?.slot === "grd",
   },
   {
     spot: () => ".totals",
-    text: () => `Guard is now <b>${guardNow()}</b>. ${blockLine()}`,
+    text: () => `Guard is up to <b>${guardNow()}</b>. ${blockLine()}`,
   },
   {
     spot: () => ".hand",
-    text: () => `These are your cards. Each one changes a die. You can play <b>${f.plays}</b> each turn. To read a card, press and hold it.`,
+    text: () => `Now for the fun part: cards! Each one tweaks a die. You get <b>${f.plays}</b> plays a turn. Press and hold a card to read it.`,
   },
   {
     spot: () => `[data-card="${handAt("nudgeUp")}"]`,
-    text: () => `<b>Tap Nudge Up.</b> It adds 1 to a die.`,
+    text: () => `Let's try one. <b>Tap Nudge Up.</b> It adds 1 to a die.`,
     done: () => mode?.id === "nudgeUp" || handAt("nudgeUp") < 0,
   },
   {
     spot: () => `[data-die="${TUT_GUARD}"]`,
-    text: () => `Now <b>tap the blue die</b> to use Nudge Up on it.`,
+    text: () => `Now <b>tap the blue die</b> to give it that +1.`,
     done: () => handAt("nudgeUp") < 0,
     back: () => !mode && handAt("nudgeUp") >= 0,
   },
   {
     spot: () => ".totals",
-    text: () => `Guard is now <b>${guardNow()}</b>. ${blockLine()}`,
+    text: () => `Boom, Guard is <b>${guardNow()}</b> now. ${blockLine()}`,
   },
   {
     spot: () => "#end",
-    text: () => `<b>Tap End turn.</b> Your attack hits first, then ${f.e.name} makes its move.`,
+    text: () => `Looking good. <b>Tap End turn</b>. You swing first, then ${f.e.name} gets its go.`,
     done: () => f.e.turn > tutTurn,
   },
   {
     spot: () => "#foe",
     text: () => {
       const lost = maxHp(run) - run.hp;
-      return `Your attack took <b>${f.e.hp - f.e.hpNow} HP</b> off ${f.e.name}. ${lost ? `You lost ${lost} HP.` : "Your Guard blocked every point of its attack."}`;
+      return `Ouch, that took <b>${f.e.hp - f.e.hpNow} HP</b> off ${f.e.name}! ${lost ? `You lost ${lost} HP, no biggie.` : "And your Guard soaked up its whole attack."}`;
     },
   },
   {
     spot: () => ".coachdeck",
-    text: () => `Every turn you roll new dice and draw a new hand. <b>Deck</b> shows where all your cards are.`,
+    text: () => `Each turn you get fresh dice and a fresh hand. Curious what's left? Tap <b>Deck</b> any time.`,
     after: true,
   },
 ];
@@ -1394,7 +1380,7 @@ function coach() {
     const back = store.get(SAVE, null) ? "Back to my run" : "Start my first run";
     app.insertAdjacentHTML("beforeend", '<div class="tutdim" aria-hidden="true"></div>');
     box.setAttribute("role", "dialog");
-    box.innerHTML = `<p class="small sub">Demo over</p><p>That's the basics: switch dice between <b>Attack</b> and <b>Guard</b>, play cards to change faces, then <b>End turn</b>.</p><p class="small">Play the tutorial again any time from Get ready or How to play.</p><div class="row" style="justify-content:flex-end"><button class="btn tutnext" id="tutclose">${back}</button></div>`;
+    box.innerHTML = `<p class="small sub">Demo over</p><p>And that's it, you've got it! Pick <b>Attack</b> or <b>Guard</b>, play cards to tweak your dice, then <b>End turn</b>. Have fun out there.</p><p class="small">Want a refresher? Play the tutorial again from Get ready or How to play.</p><div class="row" style="justify-content:flex-end"><button class="btn tutnext" id="tutclose">${back}</button></div>`;
     if (tutShown !== 99) box.classList.add("fresh");
     dice.before(box);
     box.querySelector("#tutclose")?.addEventListener("click", () => {
@@ -1417,7 +1403,7 @@ function coach() {
   if (target !== block) block.insertAdjacentHTML("beforeend", '<div class="spot-veil" aria-hidden="true"></div>');
   target.classList.add("spot", act ? "act" : "look");
   box.setAttribute("role", "dialog");
-  box.innerHTML = `<p class="small sub">Tutorial · ${tutStep + 1} of ${TUT.length}</p><p>${st.text()}</p><div class="row"><button class="deckbtn" id="tutskip">Skip demo</button>${act ? '<span class="small">Tap the lit part to go on</span>' : '<button class="btn tutnext" id="tutnext">Next</button>'}</div>`;
+  box.innerHTML = `<p class="small sub">Tutorial · ${tutStep + 1} of ${TUT.length}</p><p>${st.text()}</p><div class="row"><button class="deckbtn" id="tutskip">Skip demo</button>${act ? '<span class="small">Tap the glowing bit to keep going</span>' : '<button class="btn tutnext" id="tutnext">Next</button>'}</div>`;
   if (tutShown !== tutStep) box.classList.add("fresh");
   if (st.after) block.after(box);
   else block.before(box);

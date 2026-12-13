@@ -187,6 +187,7 @@ export interface Fight {
   log: string[];
   faces?: number[][]; // dice faces for this fight (Forge Tyrant can lower them)
   events?: FightEvent[]; // what the enemy's ability did at the start of this turn, for the UI to animate
+  tut?: boolean; // the scripted tutorial fight
 }
 
 /** Something an enemy ability did at the start of a turn. */

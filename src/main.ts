@@ -1,14 +1,14 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ABILITY_TEXT, BENCH_SLOT, CONFIG, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE,
+  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
-  resolveTurn, swallowTurn, handSize, playsFor, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
+  resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
@@ -112,7 +112,13 @@ function startFight() {
   mode = null;
   // Every perk you own locks in when fight 1 starts.
   const perkLines = run.fight === 0 ? applyPerks(run, ownedPerks(), rng) : [];
+  const tut = tutPending();
+  if (tut) tutFoe();
   f = createFight(run, rng);
+  if (tut) {
+    f.tut = true;
+    tutDeck();
+  }
   perkLines.slice().reverse().forEach((l) => say(f, l));
   screen = "fight";
   turn();
@@ -121,6 +127,7 @@ function startFight() {
 function turn() {
   mode = null;
   startTurn(run, f, rng);
+  if (f.tut && f.e.turn === 0) tutDice();
   rolled = true;
   render();
   void bossFx();
@@ -1079,6 +1086,7 @@ function render() {
 }
 
 function draw() {
+  document.querySelectorAll(".tapme").forEach((x) => x.remove());
   // A new screen starts at the top. Otherwise it keeps the old screen's scroll, e.g. the
   // reward screen opened scrolled down because End turn sits low on the fight screen.
   if (screen !== lastScreen) {
@@ -1186,142 +1194,246 @@ function draw() {
     setTimeout(() => sfx("roll"), 120);
     rollDice(f.dice.map((_, k) => k));
   }
-  on("#intent", () => {
-    if (TUT[tutStep]?.at !== "#foe") return;
-    tutSaw.intent = true;
-    render();
-  });
   on("#tutor", () => {
-    startTutorial();
+    store.set("csd_tut", "");
+    if (f.tut && run.fight === 0 && f.e.turn === 0) startTutorial();
+    else say(f, "The tutorial plays again in the first fight of your next run.");
     render();
   });
   coach();
 }
 
 // ---------- First-fight tutorial ----------
-// Coach boxes in fight 1, shown until the player finishes or skips them once.
-// Every step asks the player to do something; when they do, the next box opens with what they just learned.
+// The first fight of a player's first run is scripted: a set enemy, set dice and a set hand,
+// so every player gets the same lesson. A dark overlay leaves only the part being explained lit.
+// Info steps have a Next button; action steps wait for the one tap they ask for, and a
+// "Tap" pointer marks it. Everything else is dimmed and can't be tapped.
+const TUT_FOE = "Rust Imp";
+const TUT_DICE = [5, 5, 4]; // two 5s to show the match bonus, and a 4 to put on Guard
+const TUT_HAND: DeckCard[] = ["nudgeUp", "flip", "shield"];
+const TUT_GUARD = 2; // the die the player moves to Guard (the 4)
+
 interface Step {
-  at: string; // what the box sits above
-  text: string;
-  done: () => boolean;
-  learned: () => string; // shown at the top of the next box
+  spot: () => string; // the one thing lit up
+  text: () => string;
+  done?: () => boolean; // action steps only: the tap happened. Info steps show Next instead.
+  back?: () => boolean; // go back a step (e.g. the card was unselected)
+  after?: boolean; // put the box under the lit part (for the top row)
 }
-let tutStep = -1; // -1: off
-let tutTurn = 0; // the turn the tutorial started on
-let tutShown = -1; // the step whose box was last drawn (it only animates and scrolls when this changes)
-let tutBase = 0; // a count taken when a step opens, for steps that wait for a change
-const tutSaw = { intent: false, held: false };
-const atkCount = () => f.dice.filter((d) => d.slot === "atk").length;
+const tutPending = () => !store.get("csd_tut", "") && run.fight === 0;
+const foeHit = () => {
+  const [k, n] = enemyMove(f);
+  return k === "atk" ? n : 0;
+};
+const handAt = (id: CardId) => f.hand.findIndex((c) => base(c) === id);
+const guardNow = () => guardTotal(f.dice, run.skin);
+const blockLine = () => {
+  const g = guardNow(), hit = foeHit();
+  return g >= hit ? `That blocks <b>all ${hit}</b> of its damage.` : `That blocks ${g} of its ${hit} damage, so ${hit - g} would still hit you.`;
+};
+let tutTurn = 0;
+
 const TUT: Step[] = [
   {
-    at: ".dice",
-    text: "These are your dice. Orange dice attack. <b>Tap a die</b> to switch it to Guard.",
-    done: () => f.dice.some((d) => d.slot === "grd"),
-    learned: () => "Blue dice guard you: they block the enemy's damage.",
+    spot: () => "#foe",
+    text: () => `This is your enemy, <b>${f.e.name}</b>. Bring its HP bar to 0 to win the fight.`,
   },
   {
-    at: "#foe",
-    text: "What is the enemy planning? <b>Tap its Next tag</b> at the top right.",
-    done: () => tutSaw.intent,
-    learned: () => {
-      const [k, n] = f.e.moves[f.e.turn % f.e.moves.length];
-      return k === "atk" ? `It will attack for ${n} when you end your turn. Your Guard total blocks that much.` : `It will guard ${n}, so your attack has to break through that first.`;
+    spot: () => "#intent",
+    text: () => {
+      const [k, n] = enemyMove(f);
+      return k === "atk" ? `This tag shows its next move. When you end your turn, it will <b>attack you for ${n}</b>.` : `This tag shows its next move. When you end your turn, it will <b>guard ${n}</b>.`;
     },
   },
   {
-    at: ".totals",
-    text: "Watch these totals and <b>tap a blue die</b> to switch it back to Attack.",
-    done: () => atkCount() > tutBase,
-    learned: () => "Attack dice add up to your damage. Two or more dice on the same face add a match bonus.",
+    spot: () => ".dice",
+    text: () => `These are your ${f.dice.length} dice. <b>Orange dice attack.</b> Their numbers add up to your damage.`,
   },
   {
-    at: ".hand",
-    text: "These are your cards. <b>Press and hold a card</b> to read what it does.",
-    done: () => tutSaw.held,
-    learned: () => "Holding a card shows its full text. It works on cards everywhere in the game.",
+    spot: () => ".totals",
+    text: () => {
+      const a = attackTotal(f.dice);
+      return `Your Attack is <b>${a.t}</b>${a.bonus ? `. Dice showing the same number add a bonus: +${a.bonus} here` : ""}. Guard is <b>0</b>, so nothing blocks the enemy yet.`;
+    },
   },
   {
-    at: ".hand",
-    text: "<b>Tap a card, then tap a die</b> to use it.",
-    done: () => f.hand.length < handSize(run, f) || f.plays < playsFor(run, f),
-    learned: () => `Cards change your dice. You get ${CONFIG.plays} plays each turn, shown above your hand.`,
+    spot: () => `[data-die="${TUT_GUARD}"]`,
+    text: () => `<b>Tap this die</b> to switch it to Guard. Blue dice block damage instead of attacking.`,
+    done: () => f.dice[TUT_GUARD]?.slot === "grd",
   },
   {
-    at: "#end",
-    text: "Set your dice how you like, then <b>tap End turn</b>.",
+    spot: () => ".totals",
+    text: () => `Guard is now <b>${guardNow()}</b>. ${blockLine()}`,
+  },
+  {
+    spot: () => ".hand",
+    text: () => `These are your cards. Each one changes a die. You can play <b>${f.plays}</b> each turn. To read a card, press and hold it.`,
+  },
+  {
+    spot: () => `[data-card="${handAt("nudgeUp")}"]`,
+    text: () => `<b>Tap Nudge Up.</b> It adds 1 to a die.`,
+    done: () => mode?.id === "nudgeUp" || handAt("nudgeUp") < 0,
+  },
+  {
+    spot: () => `[data-die="${TUT_GUARD}"]`,
+    text: () => `Now <b>tap the blue die</b> to use Nudge Up on it.`,
+    done: () => handAt("nudgeUp") < 0,
+    back: () => !mode && handAt("nudgeUp") >= 0,
+  },
+  {
+    spot: () => ".totals",
+    text: () => `Guard is now <b>${guardNow()}</b>. ${blockLine()}`,
+  },
+  {
+    spot: () => "#end",
+    text: () => `<b>Tap End turn.</b> Your attack hits first, then ${f.e.name} makes its move.`,
     done: () => f.e.turn > tutTurn,
-    learned: () => "Your attack landed first, then the enemy moved. Damage your Guard didn't block came off your HP.",
   },
   {
-    at: ".coachdeck",
-    text: "A new turn means new dice and a new hand. <b>Tap Deck</b> to see where your cards are.",
-    done: () => showDeck,
-    learned: () => "Used cards go to the discard pile and come back when your draw pile runs out.",
+    spot: () => "#foe",
+    text: () => {
+      const lost = maxHp(run) - run.hp;
+      return `Your attack took <b>${f.e.hp - f.e.hpNow} HP</b> off ${f.e.name}. ${lost ? `You lost ${lost} HP.` : "Your Guard blocked every point of its attack."}`;
+    },
+  },
+  {
+    spot: () => ".coachdeck",
+    text: () => `Every turn you roll new dice and draw a new hand. <b>Deck</b> shows where all your cards are.`,
+    after: true,
   },
 ];
-let tutEnd = ""; // the closing line, shown once after the last step
+let tutStep = -1; // -1: off
+let tutShown = -1; // the step whose box was last drawn (it only fades in and scrolls when this changes)
+let tutDoneBox = false; // the closing box, shown once after the last step
+
+/** Set up the scripted first fight: call before createFight (enemy), then after it (hand). */
+function tutFoe() {
+  const foes = run.foes;
+  const imp = EARLY.find((e) => e.name === TUT_FOE);
+  if (!foes || !imp) return;
+  const at = foes.findIndex((e) => e.name === TUT_FOE);
+  if (at > 0) [foes[0], foes[at]] = [foes[at], foes[0]];
+  else if (at < 0) foes[0] = imp;
+}
+function tutDeck() {
+  // drawCards takes from the end of the draw pile, so the set hand goes on last, in reverse.
+  for (const id of [...TUT_HAND].reverse()) {
+    const i = f.draw.findIndex((c) => base(c) === id);
+    if (i >= 0) f.draw.push(...f.draw.splice(i, 1));
+  }
+}
+function tutDice() {
+  f.dice.forEach((d, k) => (d.v = TUT_DICE[k] ?? 1));
+}
 
 function startTutorial() {
   tutStep = 0;
   tutShown = -1;
   tutTurn = f.e.turn;
-  tutSaw.intent = tutSaw.held = false;
-  tutEnd = "";
-  tutGot = "";
+  tutDoneBox = false;
 }
 function endTutorial() {
   tutStep = -1;
   store.set("csd_tut", "done");
 }
 
-/** Show the current coach box in the fight screen, moving past steps the player has just done. */
+/** The child of #app that holds this element. */
+function topBlock(el: HTMLElement) {
+  let b = el;
+  while (b.parentElement && b.parentElement !== app) b = b.parentElement;
+  return b;
+}
+
+/** Draw the current tutorial step over the fight screen, moving past steps the player has just done. */
 function coach() {
-  if (tutStep < 0 && !tutEnd && !store.get("csd_tut", "") && run.fight === 0 && f.e.turn === 0 && !busy) startTutorial();
+  if (tutStep < 0 && !tutDoneBox && f.tut && !store.get("csd_tut", "") && f.e.turn === 0 && !busy) startTutorial();
   if (busy) return;
-  let learned = "";
-  while (tutStep >= 0 && tutStep < TUT.length && tutShown === tutStep && TUT[tutStep].done()) {
-    learned = TUT[tutStep].learned();
-    tutStep++;
-    if (tutStep < TUT.length && TUT[tutStep].at === ".totals") tutBase = atkCount();
+  for (let guard = 0; guard < 20 && tutStep >= 0 && tutStep < TUT.length; guard++) {
+    const st = TUT[tutStep];
+    if (st.back?.()) tutStep--;
+    else if (st.done?.()) tutStep++;
+    else break;
   }
   if (tutStep >= TUT.length) {
     endTutorial();
-    tutEnd = `${learned} That's everything: win the fight to pick a new card.`;
+    tutDoneBox = true;
   }
   const box = document.createElement("div");
   box.className = "coach";
-  let target: HTMLElement | null;
   if (tutStep < 0) {
-    if (!tutEnd) return;
-    target = app.querySelector<HTMLElement>(".dice");
-    box.innerHTML = `<p class="small sub">Tutorial done</p><p class="got">${tutEnd}</p><div class="row"><span></span><button class="deckbtn" id="tutclose">Close</button></div>`;
-  } else {
-    const st = TUT[tutStep];
-    target = app.querySelector<HTMLElement>(st.at);
-    if (learned) tutGot = learned;
-    const got = tutGot;
-    box.innerHTML = `<p class="small sub">Tutorial · ${tutStep + 1} of ${TUT.length}</p>${got ? `<p class="got">\u2713 ${got}</p>` : ""}<p>${st.text}</p><div class="row"><button class="deckbtn" id="tutskip">Skip tutorial</button><span class="small">Your turn</span></div>`;
-    if (tutShown !== tutStep) box.classList.add("fresh");
+    if (!tutDoneBox) return;
+    const dice = app.querySelector<HTMLElement>(".dice");
+    if (!dice) return;
+    box.innerHTML = `<p class="small sub">Tutorial done</p><p>That's the basics. <b>Win this fight</b> to pick a new card for your deck.</p><div class="row"><span class="small">Replay it any time in How to play.</span><button class="btn tutnext" id="tutclose">Got it</button></div>`;
+    if (tutShown !== 99) box.classList.add("fresh");
+    dice.before(box);
+    box.querySelector("#tutclose")?.addEventListener("click", () => {
+      tutDoneBox = false;
+      render();
+    });
+    if (tutShown !== 99) {
+      tutShown = 99;
+      box.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+    }
+    return;
   }
+  const st = TUT[tutStep];
+  const target = app.querySelector<HTMLElement>(st.spot());
   if (!target) return;
-  target.parentElement?.insertBefore(box, target);
-  target.classList.add("coach-hi");
+  const block = topBlock(target);
+  const act = !!st.done;
+  app.insertAdjacentHTML("beforeend", '<div class="tutdim" aria-hidden="true"></div>');
+  block.classList.add("spot-block", act ? "act-block" : "look-block");
+  if (target !== block) block.insertAdjacentHTML("beforeend", '<div class="spot-veil" aria-hidden="true"></div>');
+  target.classList.add("spot", act ? "act" : "look");
+  box.setAttribute("role", "dialog");
+  box.innerHTML = `<p class="small sub">Tutorial · ${tutStep + 1} of ${TUT.length}</p><p>${st.text()}</p><div class="row"><button class="deckbtn" id="tutskip">Skip tutorial</button>${act ? '<span class="small">Tap the lit part to go on</span>' : '<button class="btn tutnext" id="tutnext">Next</button>'}</div>`;
+  if (tutShown !== tutStep) box.classList.add("fresh");
+  if (st.after) block.after(box);
+  else block.before(box);
   box.querySelector("#tutskip")?.addEventListener("click", () => {
     endTutorial();
     render();
   });
-  box.querySelector("#tutclose")?.addEventListener("click", () => {
-    tutEnd = "";
+  box.querySelector("#tutnext")?.addEventListener("click", () => {
+    tutStep++;
+    sfx("tap");
     render();
   });
-  const key = tutStep < 0 ? 99 : tutStep;
-  if (tutShown !== key) {
-    tutShown = key;
-    box.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+  let finger: HTMLElement | null = null;
+  if (act) {
+    finger = document.createElement("div");
+    finger.className = "tapme";
+    finger.setAttribute("aria-hidden", "true");
+    finger.textContent = "\u{1F446} Tap";
+    document.body.appendChild(finger);
+    const r = target.getBoundingClientRect();
+    finger.style.left = `${r.left + r.width / 2 + window.scrollX}px`;
+    finger.style.top = `${r.bottom + window.scrollY + 14}px`;
+  }
+  if (tutShown !== tutStep) {
+    tutShown = tutStep;
+    // Bring the box, the lit part and the pointer into view together, centred when they fit.
+    const rs = [box, target, finger].filter((x): x is HTMLElement => !!x).map((x) => x.getBoundingClientRect());
+    const top = Math.min(...rs.map((r) => r.top));
+    const bottom = Math.max(...rs.map((r) => r.bottom));
+    const room = window.innerHeight - (bottom - top);
+    const y = window.scrollY + top - Math.max(70, room / 2);
+    try {
+      window.scrollTo({ top: Math.max(0, y), behavior: reducedMotion() ? "auto" : "smooth" });
+    } catch {
+      /* old browsers */
+    }
   }
 }
-let tutGot = ""; // what the player learned from the step just done
+
+// Info steps light a part up to look at: taps on it do nothing (press and hold still shows a card).
+document.addEventListener("click", (ev) => {
+  if ((ev.target as HTMLElement).closest?.(".look-block")) {
+    ev.stopPropagation();
+    ev.preventDefault();
+  }
+}, true);
 
 // ---------- Phone app ----------
 // The game can be installed to the home screen and played offline (see public/sw.js).
@@ -1402,7 +1514,6 @@ document.addEventListener("pointerdown", (ev) => {
     holdEl.innerHTML = holdHTML(t.dataset.hold ?? "");
     document.body.appendChild(holdEl);
     eatClick = true;
-    if (tutStep === TUT.findIndex((x) => x.text.includes("hold")) && t.dataset.card !== undefined) tutSaw.held = true;
   }, 400);
 });
 document.addEventListener("pointermove", (ev) => {
@@ -1416,7 +1527,6 @@ for (const n of ["pointerup", "pointercancel"]) {
       const e = holdEl;
       holdEl = null;
       setTimeout(() => e.remove(), 150);
-      if (tutSaw.held && tutStep >= 0 && screen === "fight") setTimeout(render, 160);
     }
   });
 }

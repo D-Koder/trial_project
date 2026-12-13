@@ -506,7 +506,7 @@ describe("Split and Throw", () => {
     f.dice[0].slot = "grd";
     expect(guardTotal(f.dice, "bone")).toBe(4);
     expect(canTargetDie("nudgeUp", 0, f.dice[0])).toBe(false);
-    expect(throwDie(f, 2, true).raw).toBe(9); // upgraded: double +3
+    expect(throwDie(f, 2, true).raw).toBe(7); // upgraded: double +1
   });
   it("Throw counts as hurting Whetstone Wraith", () => {
     const { run, f } = fightWith([5, 1, 1]);
@@ -643,23 +643,23 @@ describe("Thorn, Storm, Gilded and Anchor", () => {
     f.e.hp = f.e.hpNow = 200;
     return { run, f };
   };
-  it("Thorn hits back for the number -1 (a 1 still hits 1), double on a Guard match, full number when upgraded", () => {
+  it("Thorn hits back for the number -1 (a 1 still hits 1), +2 on a Guard match, full number when upgraded", () => {
     const { run, f } = fightWith([5, 5, 2]);
     f.dice[0].slot = "grd";
     f.dice[0].thorn = "base";
     expect(thornsFor(f.dice)).toBe(4);
     f.dice[1].slot = "grd";
-    expect(thornsFor(f.dice)).toBe(8);
+    expect(thornsFor(f.dice)).toBe(6);
     f.dice[0].thorn = "up";
-    expect(thornsFor(f.dice)).toBe(10);
+    expect(thornsFor(f.dice)).toBe(7);
     const one = fightWith([1, 3, 4]);
     one.f.dice[0].slot = "grd";
     one.f.dice[0].thorn = "base";
     expect(thornsFor(one.f.dice)).toBe(1);
     const hp = f.e.hpNow;
     const r = resolveTurn(run, f);
-    expect(r.thorns).toBe(10);
-    expect(f.e.hpNow).toBe(hp - 2 - 10);
+    expect(r.thorns).toBe(7);
+    expect(f.e.hpNow).toBe(hp - 2 - 7);
   });
   it("Thorn does nothing when the enemy guards, and can finish the enemy", () => {
     const { run, f } = fightWith([6, 1, 1]);

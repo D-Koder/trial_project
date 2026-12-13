@@ -484,14 +484,14 @@ export interface TurnResult {
   lines: string[];
 }
 
-/** Thorn: each thorned Guard die hits back for its number -1 (a 1 still hits 1; upgraded hits the full number), double if another Guard die shows the same number. */
+/** Thorn: each thorned Guard die hits back for its number -1 (a 1 still hits 1; upgraded hits the full number), +2 if another Guard die shows the same number. */
 export function thornsFor(dice: Die[], penalty = THORN.basePenalty) {
   const grd = dice.filter((d) => d.slot === "grd" && !d.out);
   return grd
     .filter((d) => d.thorn)
     .reduce((n, d) => {
       const hit = d.thorn === "up" ? dieValue(d) : Math.max(1, dieValue(d) - penalty);
-      return n + (grd.some((x) => x !== d && dieValue(x) === dieValue(d)) ? hit * 2 : hit);
+      return n + hit + (grd.some((x) => x !== d && dieValue(x) === dieValue(d)) ? THORN.matchBonus : 0);
     }, 0);
 }
 

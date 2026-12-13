@@ -24,6 +24,7 @@ export const CARDS = {
   split: { n: "Split", t: "Break a die in two, like a 6 into 3 and 3. The extra die lasts this turn", u: "Break a die in two, like a 6 into 3 and 3. Free: uses no play", free: true },
   smelt: { n: "Smelt", t: "Melt two dice into one molten die. Each point over 6 adds 1 Burn, up to 4", u: "Melt two dice into one molten die, Burn for each point over 6. Free: uses no play", free: true },
   thorn: { n: "Thorn", t: "Put a die on Guard with thorns. If the enemy attacks, it takes the die's number back, double if another Guard die matches", u: "Thorns on a Guard die: if the enemy attacks, it takes the die's number +3 back, double on a match" },
+  release: { n: "Release", t: "Comes with Event Horizon. Hit for all your Gravity, through block", u: "Comes with Event Horizon. Hit for all your Gravity, through block" },
   storm: { n: "Storm", t: "Tap a die in a straight, like 3-4-5. Lightning hits for triple the top number, through block. Those 3 dice sit out", u: "Tap a die in a straight. Lightning hits for triple the top number +4, through block. Those 3 dice sit out" },
   hurl: { n: "Throw", t: "Throw a die at the enemy now for double its number. It sits out this turn", u: "Throw a die at the enemy now for double its number +3. It sits out this turn" },
 } satisfies Record<string, CardDef>;
@@ -42,6 +43,8 @@ export const HURL = { mult: 2, upBonus: 3 };
 export const BURN = { perDie: 4, max: 6, maxDie: 12 };
 /** Thorn: upgraded thorns hit back for upBonus more. Storm: lightning is mult x the straight's top number (+upBonus when upgraded). */
 export const THORN = { upBonus: 3 };
+/** Event Horizon skin: each 1 or 2 adds this much Gravity; the Release card is this many times rarer to draw. */
+export const HORIZON = { per: 2, rare: 1.5 };
 export const STORM = { mult: 3, upBonus: 4, len: 3 };
 
 export type MoveKind = "atk" | "grd";
@@ -138,6 +141,7 @@ export const SKINS = {
   frost: { n: "Frost", bg: "#c4e3f6", ink: "#0f2433", sh: "#8db6d1", b: "Each Guard die blocks 1 extra." },
   gilded: { n: "Gilded", bg: "#f3cf6a", ink: "#2e2104", sh: "#c79a2a", b: "Each 1 you roll gives 1 coin at End turn, up to 3 coins a fight." },
   anchor: { n: "Anchor", bg: "#9fb3c4", ink: "#101b26", sh: "#6f8598", b: "Guard over 3 carries over: half of the extra stays as block next turn." },
+  horizon: { n: "Event Horizon", bg: "#3a2a5e", ink: "#efe4ff", sh: "#1d1233", b: "Each 1 or 2 you roll adds 2 Gravity at End turn. You get a Release card each fight that hits for all your Gravity, through block. It shows up less often than other cards." },
   meteor: { n: "Meteor", bg: "#ffb877", ink: "#2b0f02", sh: "#d9783a", b: "Each 6 on Attack adds 1 charge. At 4 charge, call a meteor: all your dice hit for triple. Your dice come back over the next 2 turns." },
 } satisfies Record<string, SkinDef>;
 

@@ -6,7 +6,7 @@ import {
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
-  cardText, cardUpPrice, claimToken, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, castStorm, stormRun, thornsFor, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  cardText, cardUpPrice, claimToken, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, castStorm, stormRun, thornsFor, releaseGravity, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
@@ -177,6 +177,7 @@ function tapCard(i: number) {
   const id = f.hand[i];
   if (busy || mode?.used) return;
   if (f.plays <= 0 && !isFree(id)) return;
+  if (base(id) === "release") return void playRelease(i);
   if (mode && mode.card === i) {
     mode = null;
     render();
@@ -441,6 +442,17 @@ async function endTurn() {
   } else if (swung) {
     float("Blocked");
     sfx("block");
+  }
+  if (res.grav) {
+    setTimeout(() => {
+      float(`+${res.grav} Gravity`, "grav");
+      sfx("down");
+      app.querySelectorAll<HTMLElement>(".die").forEach((el) => {
+        const d = f.dice[Number(el.dataset.die)];
+        if (d && !d.out && d.v <= 2) pulse(el, "pulled");
+      });
+      pulse(app.querySelector(".horizon"), "hgain");
+    }, 250);
   }
   if (res.coins) {
     setTimeout(() => {
@@ -1007,6 +1019,58 @@ function splitFx(k: number) {
 }
 
 /** Throw: a copy of the die arcs into the enemy, spinning, then the enemy jolts and the damage pops up. */
+/** Release: tap the card and a black hole opens on the enemy, pulling in all your Gravity. */
+function playRelease(i: number) {
+  if (!(f.grav ?? 0)) {
+    say(f, "Release needs Gravity first. Roll 1s and 2s, then End turn.");
+    buzz(20);
+    render();
+    return;
+  }
+  mode = null;
+  useCard(f, i);
+  const r = releaseGravity(f);
+  say(f, `Release: the black hole pulls ${f.e.name} in for ${r.dmg}.`);
+  busy = true;
+  render();
+  void releaseFx(r.dmg).then(() => {
+    busy = false;
+    if (screen !== "fight") return;
+    if (r.dead) winFight();
+    else render();
+  });
+}
+
+/** A dark swirl opens on the enemy, sucks it inward, then snaps shut. */
+async function releaseFx(dmg: number) {
+  const foe = app.querySelector<HTMLElement>("#foe");
+  sfx("down");
+  const still = reducedMotion() || !foe;
+  if (!still) {
+    const b = foe.getBoundingClientRect();
+    const hole = document.createElement("div");
+    hole.className = "bhole";
+    Object.assign(hole.style, { left: `${b.left + b.width / 2}px`, top: `${b.top + b.height / 2}px` });
+    document.body.appendChild(hole);
+    pulse(foe, "suck");
+    buzz([20, 40, 20, 40, 80]);
+    await wait(650);
+    setTimeout(() => hole.remove(), 300);
+  }
+  if (!app.querySelector("#foe")) return;
+  float(`-${dmg}`, "grav big");
+  sfx("slam");
+  pulse(app, "hurtshake");
+  await wait(still ? 450 : 500);
+}
+
+/** Event Horizon: the Gravity meter under the totals. */
+function horizonHTML() {
+  const g = f.grav ?? 0;
+  const inHand = f.hand.some((c) => base(c) === "release");
+  return `<div class="horizon ${g ? "has" : ""}"><div class="hrow"><span class="hname">Gravity</span><b class="hnum" aria-label="Gravity ${g}">${g}</b></div><p class="small">${g ? (inHand ? "Play Release to hit for " + g + ", through block." : "It keeps building until you draw Release.") : "Each 1 or 2 you roll adds 2 at End turn."}</p></div>`;
+}
+
 /** Storm: the straight's dice crackle, then a lightning bolt drops onto the enemy. */
 async function stormFx(ks: number[], rects: (DOMRect | undefined)[], dmg: number) {
   const foe = app.querySelector<HTMLElement>("#foe");
@@ -1442,11 +1506,11 @@ function fightHTML() {
   <div class="totals">
     <div class="tot a"><span class="small">Attack</span><b>${A.t}</b><span class="small">${A.bonus ? `includes +${A.bonus} match bonus` : "match faces for a bonus"}${burnFor(f.dice) ? ` · +${burnFor(f.dice)} Burn` : ""}</span></div>
     <div class="tot g"><span class="small">Guard</span><b>${guardTotal(f.dice, run.skin) + (f.carried ?? 0)}</b><span class="small">${guardNote()}</span></div>
-  </div>${run.skin === "meteor" ? meteorHTML() : run.skin !== "bone" ? `<p class="small skinline"><b>${SKINS[run.skin].n} skin:</b> ${SKINS[run.skin].b}${run.skin === "gilded" ? ` <b class="goldnow">${f.gold ?? 0} of ${GILDED.perFight} this fight.</b>` : ""}</p>` : ""}
+  </div>${run.skin === "meteor" ? meteorHTML() : run.skin === "horizon" ? horizonHTML() : run.skin !== "bone" ? `<p class="small skinline"><b>${SKINS[run.skin].n} skin:</b> ${SKINS[run.skin].b}${run.skin === "gilded" ? ` <b class="goldnow">${f.gold ?? 0} of ${GILDED.perFight} this fight.</b>` : ""}</p>` : ""}
   <div class="hint">${hint()}${mode?.used ? ' <button class="btn ghost" id="done" style="width:auto;padding:8px 14px;font-size:14px;min-height:36px">Done</button>' : ""}</div>
   <div class="row small"><span>Hand</span><span>Plays left: ${f.plays}</span></div>
   <div class="hand">${f.hand
-    .map((id, i) => `<button class="card ${mode?.card === i && !mode.used ? "sel" : ""} ${off(id) ? "off" : ""}" data-card="${i}" data-hold="${id}" ${off(id) ? 'aria-disabled="true"' : ""}><b>${cardName(id)}</b><span>${cardText(id)}</span></button>`)
+    .map((id, i) => `<button class="card ${base(id) === "release" ? "rel" : ""} ${mode?.card === i && !mode.used ? "sel" : ""} ${off(id) ? "off" : ""}" data-card="${i}" data-hold="${id}" ${off(id) ? 'aria-disabled="true"' : ""}><b>${cardName(id)}</b><span>${cardText(id)}</span></button>`)
     .join("")}</div>
   <button class="btn" id="end">End turn</button>
   <div class="panel" id="me"><div class="row"><span class="name">You</span><span class="small">${run.hp} / ${maxHp(run)} HP</span></div><div class="bar me"><i style="width:${(Math.max(0, run.hp) / maxHp(run)) * 100}%"></i></div></div>

@@ -6,7 +6,7 @@ import {
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
   applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie, smeltDice, burnFor, applyBurn,
-  callMeteor, meteorReady, meteorRaw, sixesFor, thornsFor, stormRun, castStorm,
+  callMeteor, meteorReady, meteorRaw, sixesFor, thornsFor, stormRun, castStorm, releaseGravity,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -709,5 +709,56 @@ describe("Thorn, Storm, Gilded and Anchor", () => {
     resolveTurn(run, f);
     nextTurn(run, f, seeded(1));
     expect(f.block).toBe(0);
+  });
+});
+
+describe("Event Horizon skin", () => {
+  const setup = () => {
+    const run = createRun(seeded(3));
+    run.skin = "horizon";
+    const f = createFight(run, seeded(3));
+    f.e.moves = [["atk", 4]];
+    f.e.hp = f.e.hpNow = 200;
+    return { run, f };
+  };
+  it("puts one Release card in the fight's draw pile, not in the deck", () => {
+    const { run, f } = setup();
+    expect(f.draw.filter((c) => c === "release").length).toBe(1);
+    expect(run.deck.includes("release" as never)).toBe(false);
+    run.skin = "bone";
+    expect(createFight(run, seeded(3)).draw.includes("release" as never)).toBe(false);
+  });
+  it("1s and 2s add 2 Gravity each at End turn, and it builds up", () => {
+    const { run, f } = setup();
+    f.dice = [1, 2, 5].map((v, k) => ({ v, slot: "atk" as const, lock: false, src: k }));
+    expect(resolveTurn(run, f).grav).toBe(4);
+    f.dice = [1, 6, 6].map((v, k) => ({ v, slot: "grd" as const, lock: false, src: k }));
+    resolveTurn(run, f);
+    expect(f.grav).toBe(6);
+  });
+  it("Release hits for all Gravity through block, then empties it", () => {
+    const { f } = setup();
+    f.grav = 9;
+    f.e.block = 20;
+    const hp = f.e.hpNow;
+    const r = releaseGravity(f);
+    expect(r.dmg).toBe(9);
+    expect(f.e.hpNow).toBe(hp - 9);
+    expect(f.e.block).toBe(20);
+    expect(f.grav).toBe(0);
+  });
+  it("Release is drawn about 1.5 times less often than a normal card", () => {
+    const rng = seeded(11);
+    let rel = 0, other = 0;
+    for (let t = 0; t < 4000; t++) {
+      const f = { draw: ["release", "flip", "hone", "shield", "nudgeUp", "nudgeDown"], hand: [], discard: [] } as unknown as Fight;
+      f.draw = f.draw.sort(() => rng() - 0.5);
+      drawCards(f, 3, rng);
+      if (f.hand.includes("release" as never)) rel++;
+      if (f.hand.includes("flip" as never)) other++;
+    }
+    const ratio = other / rel;
+    expect(ratio).toBeGreaterThan(1.3);
+    expect(ratio).toBeLessThan(1.8);
   });
 });

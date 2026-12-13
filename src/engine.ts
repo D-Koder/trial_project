@@ -1,7 +1,7 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
   ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
-  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, GILDED, ANCHOR, STARTER,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, HORIZON, GILDED, ANCHOR, STARTER,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
@@ -206,6 +206,7 @@ export interface Fight {
   gold?: number; // Gilded skin: coins earned from 1s this fight
   anchor?: number; // Anchor skin: block carried into the next turn
   carried?: number; // Anchor skin: block carried into this turn (for the Guard total)
+  grav?: number; // Event Horizon skin: Gravity saved up this fight
 }
 
 /** Something an enemy ability did at the start of a turn. */
@@ -217,7 +218,7 @@ export function createFight(run: Run, rng: Rng): Fight {
     e: { ...e, hpNow: e.hp, block: 0, turn: 0, poison: 0 },
     block: 0,
     dice: [],
-    draw: shuffle([...run.deck], rng),
+    draw: shuffle(run.skin === "horizon" ? [...run.deck, "release" as DeckCard] : [...run.deck], rng),
     hand: [],
     discard: [],
     plays: 0,
@@ -312,6 +313,12 @@ export function drawCards(f: Fight, n: number, rng: Rng): DeckCard[] {
     }
     const c = f.draw.pop();
     if (!c) break;
+    // Event Horizon's Release card is rarer: a third of the time it slips to the discard and waits for the next shuffle.
+    if (c === "release" && f.draw.length && rng() < 1 - 1 / HORIZON.rare) {
+      f.discard.push(c);
+      k--;
+      continue;
+    }
     f.hand.push(c);
     got.push(c);
   }
@@ -444,6 +451,16 @@ export function throwDie(f: Fight, k: number, up: boolean): { raw: number; dmg: 
   return { raw, dmg, dead: e.hpNow <= 0 };
 }
 
+/** Release (Event Horizon): hit for all saved Gravity, through block. */
+export function releaseGravity(f: Fight) {
+  const dmg = Math.min(f.grav ?? 0, f.e.hpNow);
+  f.e.hpNow -= dmg;
+  f.hit = (f.hit ?? 0) + dmg;
+  const was = f.grav ?? 0;
+  f.grav = 0;
+  return { dmg, was, dead: f.e.hpNow <= 0 };
+}
+
 /** Move a card from hand to discard and spend a play unless it's free. */
 export function useCard(f: Fight, i: number): DeckCard {
   const id = f.hand.splice(i, 1)[0];
@@ -462,6 +479,7 @@ export interface TurnResult {
   thorns: number; // Thorn: damage hit back
   thornKill: boolean; // the thorns finished the enemy
   coins: number; // Gilded skin: coins from 1s
+  grav: number; // Event Horizon skin: Gravity gained this turn
   anchored: number; // Anchor skin: block carried into next turn
   lines: string[];
 }
@@ -552,7 +570,7 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
   e.block = Math.max(0, e.block - t);
   e.hpNow -= dmg;
   const lines = [f.dice.length && f.dice.every((d) => d.met) ? `Your dice are in the meteor, so none guard this turn.` : `You hit ${e.name} for ${dmg}.`];
-  const res: TurnResult = { dmg, enemyDead: false, playerDead: false, healed: 0, poisonDue: 0, charged: 0, thorns: 0, thornKill: false, coins: 0, anchored: 0, lines };
+  const res: TurnResult = { dmg, enemyDead: false, playerDead: false, healed: 0, poisonDue: 0, charged: 0, thorns: 0, thornKill: false, coins: 0, anchored: 0, grav: 0, lines };
   if (e.hpNow <= 0) {
     e.hpNow = 0;
     res.enemyDead = true;
@@ -588,6 +606,14 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
       run.coins += got;
       res.coins = got;
       lines.push(`Gilded: your 1s give ${got} coin${got === 1 ? "" : "s"}.`);
+    }
+  }
+  if (run.skin === "horizon") {
+    const low = f.dice.filter((d) => !d.out && dieValue(d) <= 2).length;
+    if (low) {
+      res.grav = low * HORIZON.per;
+      f.grav = (f.grav ?? 0) + res.grav;
+      lines.push(`Event Horizon: your low dice add ${res.grav} Gravity (${f.grav} saved).`);
     }
   }
   const [kind, amt] = enemyMove(f);

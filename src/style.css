@@ -277,3 +277,28 @@ ul.perks li{margin:2px 0}
 .float.anchor{color:var(--guard);top:62%;font-size:24px}
 .skinline .goldnow{color:#ffd76a;font-weight:400}
 @media(prefers-reduced-motion:reduce){.die.thornin,.die.crackle,.die.goldflash,.bolt,.spark,.stormflash{animation:none}.bolt,.spark,.stormflash{display:none}}
+
+/* Event Horizon skin */
+.horizon{margin:8px 0;padding:8px 12px;border-radius:12px;background:#1d1233;border:1px solid #5b3f94;color:#e9dcff}
+.horizon .hrow{display:flex;justify-content:space-between;align-items:baseline}
+.horizon .hname{font-weight:700;letter-spacing:.04em}
+.horizon .hnum{font-size:24px;color:#c9a6ff}
+.horizon.has{box-shadow:0 0 14px #7b4fd255}
+.horizon p{margin:2px 0 0}
+.horizon.hgain{animation:hgain .6s ease-out}
+@keyframes hgain{40%{box-shadow:0 0 0 4px #b48cff88,0 0 24px #7b4fd2}}
+.card.rel{background:linear-gradient(160deg,#2a1b47,#140b26);color:#efe4ff;border-color:#7b4fd2}
+.card.rel span{color:#cdb8f2}
+.die.pulled{animation:pulled .55s ease-in-out}
+@keyframes pulled{40%{transform:scale(.88) rotate(12deg);filter:brightness(.8) hue-rotate(40deg)}}
+.bhole{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;z-index:41;pointer-events:none;
+  background:radial-gradient(circle,#000 35%,#2a1b47 55%,#7b4fd2 68%,transparent 72%);
+  box-shadow:0 0 30px 10px #7b4fd288;animation:bhole .95s ease-in-out forwards}
+.bhole::after{content:"";position:absolute;inset:-12px;border-radius:50%;border:3px dashed #b48cffaa;animation:bspin .5s linear infinite}
+@keyframes bhole{0%{transform:scale(.2)}45%{transform:scale(4)}80%{transform:scale(4.3)}100%{transform:scale(0);opacity:0}}
+@keyframes bspin{to{transform:rotate(360deg)}}
+#foe.suck{animation:suck .75s ease-in}
+@keyframes suck{60%{transform:scale(.82) rotate(-6deg);filter:brightness(.6)}100%{transform:none}}
+.float.grav{color:#c9a6ff;top:58%;font-size:24px}
+.float.grav.big{font-size:50px;top:24%;text-shadow:0 0 16px #7b4fd2}
+@media(prefers-reduced-motion:reduce){.die.pulled,.horizon.hgain,#foe.suck,.bhole{animation:none}.bhole{display:none}}

@@ -185,3 +185,9 @@ ul.perks li{margin:2px 0}
 .die .mark.burnt{background:#a8401f;color:#fff}
 .die.burning{background:#ffd9b8}.die.burning .p{background:#d4471c;box-shadow:0 0 8px #ff7a3a}
 .small.center{text-align:center;margin:6px 0 0}#install{margin-top:14px}
+/* First-fight tutorial */
+.coach{background:#2f2519;border:2px solid var(--ember);border-radius:12px;padding:10px 12px;margin:10px 0;animation:slide .25s ease-out}
+.coach p{margin:4px 0}.coach .sub{margin:0;color:var(--ember)}
+.coach .row{margin-top:8px;gap:8px;align-items:center}
+.coach-hi{outline:3px dashed var(--ember);outline-offset:4px;border-radius:12px}
+@media(prefers-reduced-motion:reduce){.coach{animation:none}}

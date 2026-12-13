@@ -8,7 +8,7 @@ import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
   cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
-  resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
+  resolveTurn, swallowTurn, handSize, playsFor, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
@@ -983,7 +983,7 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Fights 3, 4 and 5 can be elite, at most 2 a run. You see the Elite tag before the fight. Elites have about a quarter more HP and each move is 1 stronger, but give 4 extra coins and offer upgraded cards.</li>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
   <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
-</ul><button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
+</ul><button class="deckbtn" id="tutor" style="margin-top:8px">Replay tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
 function fightHTML() {
   const e = f.e;
@@ -1185,6 +1185,78 @@ function draw() {
     rolled = false;
     setTimeout(() => sfx("roll"), 120);
     rollDice(f.dice.map((_, k) => k));
+  }
+  on("#tutor", () => {
+    startTutorial();
+    render();
+  });
+  coach();
+}
+
+// ---------- First-fight tutorial ----------
+// Short coach boxes in fight 1, shown until the player finishes or skips them once.
+// Steps that teach an action wait until the player does it.
+interface Step {
+  at: string; // what the box sits above
+  text: string;
+  done?: () => boolean; // a step that waits for the player; otherwise it has a Next button
+  last?: boolean;
+}
+let tutStep = -1; // -1: off
+let tutTurn = 0; // the turn the tutorial started on
+let tutShown = -1; // the step last scrolled into view
+const TUT: Step[] = [
+  { at: ".dice", text: "These are your dice. They roll every turn. Orange dice <b>attack</b> the enemy. Blue dice <b>guard</b> you." },
+  { at: "#foe", text: "This is the enemy. Top right shows its <b>next move</b>. When it attacks, your Guard blocks the damage." },
+  { at: ".dice", text: "<b>Tap a die</b> to switch it to Guard. Tap it again to switch it back.", done: () => f.dice.some((d) => d.slot === "grd") },
+  { at: ".totals", text: "<b>Attack</b> is the damage you deal. <b>Guard</b> is the damage you block. Two or more dice showing the same face add a match bonus." },
+  {
+    at: ".hand",
+    text: "Cards change your dice. <b>Tap a card, then tap a die.</b> You get 2 plays each turn. Hold a card to read it in full.",
+    done: () => f.hand.length < handSize(run, f) || f.plays < playsFor(run, f),
+  },
+  { at: "#end", text: "Happy with your dice? <b>Tap End turn.</b> Your attack lands first, then the enemy moves.", done: () => f.e.turn > tutTurn },
+  { at: ".dice", text: "That's the loop: new dice and a fresh hand every turn. Win the fight to pick a new card. Good luck!", last: true },
+];
+
+function startTutorial() {
+  tutStep = 0;
+  tutShown = -1;
+  tutTurn = f.e.turn;
+}
+function endTutorial() {
+  tutStep = -1;
+  store.set("csd_tut", "done");
+}
+
+/** Show the current coach box in the fight screen, moving past steps the player has already done. */
+function coach() {
+  if (tutStep < 0 && !store.get("csd_tut", "") && run.fight === 0 && f.e.turn === 0 && !busy) startTutorial();
+  if (tutStep < 0 || busy) return;
+  while (tutStep < TUT.length && TUT[tutStep].done?.()) tutStep++;
+  if (tutStep >= TUT.length) return endTutorial();
+  const st = TUT[tutStep];
+  const target = app.querySelector<HTMLElement>(st.at);
+  if (!target) return;
+  const box = document.createElement("div");
+  box.className = "coach";
+  box.innerHTML = `<p class="small sub">Tutorial · ${tutStep + 1} of ${TUT.length}</p><p>${st.text}</p><div class="row">${
+    st.last ? "" : '<button class="deckbtn" id="tutskip">Skip tutorial</button>'
+  }${st.done ? '<span class="small">Waiting for you…</span>' : `<button class="deckbtn" id="tutnext">${st.last ? "Got it" : "Next"}</button>`}</div>`;
+  target.parentElement?.insertBefore(box, target);
+  target.classList.add("coach-hi");
+  box.querySelector("#tutskip")?.addEventListener("click", () => {
+    endTutorial();
+    render();
+  });
+  box.querySelector("#tutnext")?.addEventListener("click", () => {
+    if (st.last) endTutorial();
+    else tutStep++;
+    render();
+  });
+  if (tutShown !== tutStep) {
+    tutShown = tutStep;
+    box.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
   }
 }
 

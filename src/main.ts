@@ -94,6 +94,7 @@ function applySkin() {
 
 function newRun() {
   run = createRun(rng);
+  if (tutPending()) tutFoe(); // the tutorial's set enemy, so Get ready names it too
   applySkin();
   prep();
 }

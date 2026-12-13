@@ -1,7 +1,7 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
   ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
-  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, HORIZON, GILDED, ANCHOR, STARTER,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, HORIZON, GILDED, ANCHOR, STARTER, LEVEL, LEVELS, LEVEL_TOKENS, VENDING,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
@@ -67,6 +67,10 @@ export interface Run {
   turns?: number; // End turn presses this run (older saves: counted from when they loaded)
   practice?: boolean; // used "Try the forge now": kept out of run stats
   statsDone?: boolean; // true once this run is counted in the run stats
+  level?: number; // Forge Level, 1 to 8 (older saves: 1)
+  vendAt?: number; // the Vending Machine shows after this fight index (none: no machine this run)
+  vend?: DeckCard[]; // what the Vending Machine holds while it's open
+  levelDone?: boolean; // true once this run's win is counted toward the next level
 }
 
 export const maxHp = (run: Run) => run.maxHp ?? CONFIG.hp;
@@ -75,14 +79,17 @@ export const maxHp = (run: Run) => run.maxHp ?? CONFIG.hp;
 export const hasPerk = (run: Run, id: PerkId) =>
   !!run.perkSet && (run.perks ?? (run.perk ? [run.perk] : [])).includes(id);
 
-export function createRun(rng: Rng): Run {
-  return {
-    hp: CONFIG.hp,
+export function createRun(rng: Rng, level = 1): Run {
+  const lv = Math.max(1, Math.min(LEVELS.length, level));
+  const hp = CONFIG.hp - (lv >= 7 ? LEVEL.hpDown : 0);
+  const eliteChance = lv >= 5 ? LEVEL.eliteChance : ELITE.chance;
+  const run: Run = {
+    hp,
     deck: [...STARTER],
     bench: [],
     fight: 0,
     coins: 0,
-    elites: shuffle(ELITE.slots.filter(() => rng() < ELITE.chance), rng).slice(0, ELITE.max),
+    elites: shuffle(ELITE.slots.filter(() => rng() < eliteChance), rng).slice(0, ELITE.max),
     dice: Array.from({ length: CONFIG.dice }, () => [1, 2, 3, 4, 5, 6]),
     skins: ["bone"],
     skin: "bone",
@@ -92,6 +99,77 @@ export function createRun(rng: Rng): Run {
     tokenGiven: false,
     foes: pickFoes(rng),
   };
+  if (lv > 1) {
+    run.level = lv;
+    if (hp !== CONFIG.hp) run.maxHp = hp;
+    if (lv >= VENDING.from && rng() < VENDING.chance) run.vendAt = VENDING.after[Math.floor(rng() * VENDING.after.length)];
+  }
+  return run;
+}
+
+// ---------- Forge Levels ----------
+
+export const levelOf = (run: Run) => run.level ?? 1;
+
+/** An enemy with this run's level twists: more HP from level 2, harder hits from 6, a tougher boss at 8. */
+export function levelled(run: Run, e: Enemy): Enemy {
+  const lv = levelOf(run);
+  if (lv < 2) return e;
+  const boss = lv >= 8 && e.boss;
+  const hp = Math.round(e.hp * (1 + LEVEL.hpUp) * (boss ? 1 + LEVEL.bossHp : 1));
+  const hit = (lv >= 6 && run.fight >= LEVEL.hitFrom && !(e.boss && !LEVEL.hitBoss) ? LEVEL.hitUp : 0) + (boss ? LEVEL.bossHit : 0);
+  return { ...e, hp, moves: e.moves.map(([k, a]) => [k, k === "atk" ? a + hit : a] as Move) };
+}
+
+/** Extra coins on every forge price from level 3. */
+export const forgeExtra = (run: Run) => (levelOf(run) >= 3 ? LEVEL.forgeUp : 0);
+
+/** Your Forge Level progress, kept on the device. */
+export interface LevelMeta {
+  top: number; // highest level open
+  wins: number; // wins on the top level so far
+  pick: number; // level the next run uses
+}
+export const emptyLevels = (): LevelMeta => ({ top: 1, wins: 0, pick: 1 });
+
+/**
+ * Count a won run toward the next level, once. Only wins on your highest open level count,
+ * and never practice runs. Returns the level just opened (if any) and the tokens it gave.
+ */
+export function levelWin(m: LevelMeta, run: Run, rng: Rng): { opened: number; tokens: number } | null {
+  if (run.levelDone || run.practice) return null;
+  run.levelDone = true;
+  if (levelOf(run) !== m.top || m.top >= LEVELS.length) return null;
+  m.wins++;
+  if (m.wins < LEVEL.winsToOpen) return null;
+  m.top++;
+  m.wins = 0;
+  m.pick = m.top;
+  const [lo, hi] = LEVEL_TOKENS[m.top] ?? [0, 0];
+  return { opened: m.top, tokens: lo + Math.floor(rng() * (hi - lo + 1)) };
+}
+
+// ---------- Vending Machine ----------
+
+/** Does the Vending Machine show up after this fight? */
+export const vendNow = (run: Run) => run.vendAt === run.fight && !isLastFight(run);
+
+/** Fill the machine with upgraded cards you can still add. */
+export function stockVend(run: Run, rng: Rng): DeckCard[] {
+  run.vend = shuffle(REWARDS.filter((id) => canAdd(run, id)), rng).slice(0, VENDING.show).map((id) => upgraded(id));
+  return run.vend;
+}
+
+/** Trade HP for one card in the machine. You can't pay HP you'd need to stay alive. */
+export function buyVend(run: Run, i: number): ForgeResult {
+  const id = run.vend?.[i];
+  if (!id) return { ok: false, msg: "That slot is empty." };
+  if (run.hp <= VENDING.hp) return { ok: false, msg: `You need more than ${VENDING.hp} HP for that.` };
+  if (!canAdd(run, id)) return { ok: false, msg: `You already have ${LIMITS.maxCopies} ${cardName(id)} cards.` };
+  run.hp -= VENDING.hp;
+  run.deck.push(id);
+  run.vend = [];
+  return { ok: true, msg: `${cardName(id)} drops out. You paid ${VENDING.hp} HP.` };
 }
 
 /** 2 plain early enemies, 3 middle ones (easiest first), then 1 of the bosses. */
@@ -120,7 +198,7 @@ export function eliteOf(e: Enemy): Enemy {
 }
 
 /** The enemy for the current fight, made elite when this fight is elite. */
-export const enemyFor = (run: Run): Enemy => (isElite(run) ? eliteOf(foeAt(run, run.fight)) : foeAt(run, run.fight));
+export const enemyFor = (run: Run): Enemy => levelled(run, isElite(run) ? eliteOf(foeAt(run, run.fight)) : foeAt(run, run.fight));
 export const coinsFor = (run: Run) => COINS[run.fight] + (isElite(run) ? ELITE.coins : 0);
 
 /** Token price of the next extra left-out slot, given how many you own. */
@@ -152,10 +230,10 @@ export const canStartFight = (run: Run) => run.deck.length >= LIMITS.minDeck;
 
 // ---------- Prices ----------
 
-export const cardUpPrice = (run: Run) => PRICE.card + PRICE.cardStep * run.ups;
-export const faceUpPrice = (run: Run) => PRICE.face + PRICE.faceStep * (run.faceUps ?? 0);
-export const cardDropPrice = (run: Run) => PRICE.dropCard + PRICE.dropCardStep * run.drops;
-export const faceDropPrice = (run: Run) => Math.min(PRICE.dropFaceMax, PRICE.dropFace + PRICE.dropFaceStep * run.faceDrops);
+export const cardUpPrice = (run: Run) => PRICE.card + PRICE.cardStep * run.ups + forgeExtra(run);
+export const faceUpPrice = (run: Run) => PRICE.face + PRICE.faceStep * (run.faceUps ?? 0) + forgeExtra(run);
+export const cardDropPrice = (run: Run) => PRICE.dropCard + PRICE.dropCardStep * run.drops + forgeExtra(run);
+export const faceDropPrice = (run: Run) => Math.min(PRICE.dropFaceMax, PRICE.dropFace + PRICE.dropFaceStep * run.faceDrops) + forgeExtra(run);
 export const skinPrice = (id: SkinId) => SKIN_SPECIAL[id]?.price ?? SHOP.skinPrice;
 
 // ---------- Fight ----------
@@ -685,7 +763,7 @@ export function nextTurn(run: Run, f: Fight, rng: Rng) {
 /** Card picks after a win: up to 3 cards you can still add, upgraded after an elite. */
 export function rewardOffers(run: Run, rng: Rng): DeckCard[] {
   return shuffle(REWARDS.filter((id) => canAdd(run, id)), rng)
-    .slice(0, 3)
+    .slice(0, levelOf(run) >= 4 ? LEVEL.picks : 3)
     .map((id) => (isElite(run) ? upgraded(id) : id));
 }
 
@@ -697,7 +775,7 @@ export function takeReward(run: Run, id: DeckCard | undefined) {
 
 export type Offer = { k: "card"; id: CardId; sold: boolean } | { k: "skin"; id: SkinId; sold: boolean };
 
-export const offerPrice = (o: Offer) => (o.k === "skin" ? skinPrice(o.id) : SHOP.cardPrice);
+export const offerPrice = (o: Offer, run?: Run) => (o.k === "skin" ? skinPrice(o.id) : SHOP.cardPrice) + (run ? forgeExtra(run) : 0);
 
 export function makeShop(run: Run, rng: Rng): Offer[] {
   const skinIds = (Object.keys(SKINS) as SkinId[]).filter(
@@ -724,7 +802,7 @@ function spend(run: Run, c: number): ForgeResult | null {
 export function buyOffer(run: Run, o: Offer): ForgeResult {
   if (o.sold) return { ok: false, msg: "Already bought." };
   if (o.k === "card" && !canAdd(run, o.id)) return { ok: false, msg: `You already have ${LIMITS.maxCopies} ${cardName(o.id)} cards.` };
-  const err = spend(run, offerPrice(o));
+  const err = spend(run, offerPrice(o, run));
   if (err) return err;
   o.sold = true;
   if (o.k === "skin") {
@@ -881,11 +959,12 @@ export function restAtForge(run: Run): number {
 }
 
 export const canBuySpare = (run: Run) => run.dice.length < SPARE.maxDice;
+export const sparePrice = (run: Run) => SPARE.price + forgeExtra(run);
 
 /** Buy the spare die at the forge (once per run). */
 export function buySpareDie(run: Run): ForgeResult {
   if (!canBuySpare(run)) return { ok: false, msg: "You already have the spare die." };
-  const err = spend(run, SPARE.price);
+  const err = spend(run, sparePrice(run));
   if (err) return err;
   run.dice.push([...SPARE.faces]);
   return { ok: true, msg: `Spare die added. It rolls ${SPARE.faces.join(", ")}.` };

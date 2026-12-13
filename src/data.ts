@@ -200,3 +200,36 @@ export type UnlockId = PerkId | "spare";
 
 /** Extra left-out slots: each lets you leave 1 more card out before a fight. 3 tokens, then 1 more each. */
 export const BENCH_SLOT = { cost: 3, step: 1, max: 3 };
+
+/**
+ * Forge Levels: harder runs, one twist each. A level keeps every twist below it.
+ * Win 3 runs on your highest level to open the next one.
+ */
+export const LEVELS: string[] = [
+  "The normal game.",
+  "Enemies have 5% more HP. A Vending Machine may show up between fights.",
+  "Everything at the forge costs 1 coin more.",
+  "After a fight you pick from 2 cards, not 3.",
+  "Fights 3 to 5 turn elite more often.",
+  "Enemies in fights 3 to 5 hit 1 harder.",
+  "You start with 3 less max HP.",
+  "The boss has 15% more HP.",
+];
+export const LEVEL = {
+  winsToOpen: 3,
+  hpUp: 0.05, // level 2+
+  forgeUp: 1, // level 3+
+  picks: 2, // level 4+
+  eliteChance: 0.8, // level 5+
+  hitUp: 1, // level 6+
+  hitFrom: 2, // ...from this fight index on (fight 3)
+  hitBoss: 0, // 1: the boss hits harder too
+  hpDown: 3, // level 7+
+  bossHp: 0.15, // level 8
+  bossHit: 0, // level 8: extra boss attack (off; the HP is enough)
+};
+/** Run tokens for opening these levels, once each: [fewest, most]. */
+export const LEVEL_TOKENS: Record<number, [number, number]> = { 3: [2, 2], 6: [3, 3], 8: [2, 3] };
+
+/** The Vending Machine: from level 2, after one of fights 1 to 4 in about half of runs. */
+export const VENDING = { from: 2, chance: 0.5, after: [0, 1, 2, 3], show: 2, hp: 6 };

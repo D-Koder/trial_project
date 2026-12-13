@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOSSES, EARLY, ENEMIES, LIMITS, MIDDLE, STARTER, type DeckCard, type Enemy } from "./data.ts";
+import { BOSSES, CONFIG, EARLY, ENEMIES, LIMITS, MIDDLE, STARTER, VENDING, type DeckCard, type Enemy } from "./data.ts";
 import {
   echoRolls, benchSlotCost, foeAt, pickFoes, enemyMove, nextTurn, startTurn as st, dieValue,
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
@@ -7,6 +7,7 @@ import {
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
   applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie, smeltDice, burnFor, applyBurn,
   callMeteor, meteorReady, meteorRaw, sixesFor, thornsFor, stormRun, castStorm, releaseGravity,
+  levelled, levelWin, emptyLevels, vendNow, stockVend, buyVend, sparePrice,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -769,5 +770,128 @@ describe("Event Horizon skin", () => {
     const ratio = other / rel;
     expect(ratio).toBeGreaterThan(1.3);
     expect(ratio).toBeLessThan(1.8);
+  });
+});
+
+describe("Forge Levels", () => {
+  const boss: Enemy = { name: "B", hp: 100, moves: [["atk", 10], ["grd", 5]], boss: true };
+  const plain: Enemy = { name: "P", hp: 30, moves: [["atk", 6], ["grd", 4]] };
+  const at = (lv: number) => createRun(seeded(3), lv);
+
+  it("level 1 is the normal game", () => {
+    const r = at(1);
+    expect(r.level).toBeUndefined();
+    expect(r.vendAt).toBeUndefined();
+    expect(levelled(r, plain)).toEqual(plain);
+  });
+
+  it("level 2 gives enemies 5% more HP", () => {
+    expect(levelled(at(2), plain).hp).toBe(32);
+    expect(levelled(at(2), plain).moves).toEqual(plain.moves);
+  });
+
+  it("level 3 adds 1 coin to forge prices", () => {
+    const r1 = at(1), r3 = at(3);
+    expect(cardUpPrice(r3)).toBe(cardUpPrice(r1) + 1);
+    expect(faceUpPrice(r3)).toBe(faceUpPrice(r1) + 1);
+    expect(cardDropPrice(r3)).toBe(cardDropPrice(r1) + 1);
+    expect(faceDropPrice(r3)).toBe(faceDropPrice(r1) + 1);
+    expect(sparePrice(r3)).toBe(sparePrice(r1) + 1);
+    expect(offerPrice({ k: "card", id: "hone", sold: false }, r3)).toBe(offerPrice({ k: "card", id: "hone", sold: false }) + 1);
+  });
+
+  it("level 4 offers 2 card picks", () => {
+    const r = at(4);
+    r.elites = [];
+    expect(rewardOffers(r, seeded(1))).toHaveLength(2);
+    expect(rewardOffers(at(3), seeded(1)).length).toBe(3);
+  });
+
+  it("level 6 hits 1 harder in fights 3 to 5, on attacks only; level 7 has 3 less max HP", () => {
+    const r = at(6);
+    expect(levelled(r, plain).moves).toEqual(plain.moves); // fight 1
+    r.fight = 2;
+    expect(levelled(r, plain).moves).toEqual([["atk", 7], ["grd", 4]]);
+    r.fight = 5;
+    expect(levelled(r, boss).moves).toEqual(boss.moves); // not the boss
+    expect(maxHp(at(7))).toBe(CONFIG.hp - 3);
+    expect(at(7).hp).toBe(CONFIG.hp - 3);
+  });
+
+  it("level 8 makes the boss tougher", () => {
+    const r = at(8);
+    r.fight = 5;
+    const b = levelled(r, boss);
+    expect(b.hp).toBe(Math.round(100 * 1.05 * 1.15));
+    expect(b.moves).toEqual(boss.moves);
+  });
+
+  it("3 wins on the top level open the next, with tokens at 3, 6 and 8", () => {
+    const m = emptyLevels();
+    const won = (lv: number) => levelWin(m, at(lv), seeded(1));
+    expect(won(1)).toBeNull();
+    expect(won(1)).toBeNull();
+    expect(won(1)).toEqual({ opened: 2, tokens: 0 });
+    expect(m).toEqual({ top: 2, wins: 0, pick: 2 });
+    won(1); // a lower level doesn't count
+    expect(m.wins).toBe(0);
+    won(2); won(2);
+    expect(won(2)).toEqual({ opened: 3, tokens: 2 });
+    m.top = 5; m.wins = 2;
+    expect(won(5)).toEqual({ opened: 6, tokens: 3 });
+    m.top = 7; m.wins = 2;
+    const t = won(7)!.tokens;
+    expect(t === 2 || t === 3).toBe(true);
+    m.wins = 2;
+    expect(won(8)).toBeNull(); // nothing past level 8
+  });
+
+  it("a run's win counts once, and practice runs don't count", () => {
+    const m = emptyLevels(), r = at(1);
+    levelWin(m, r, seeded(1));
+    levelWin(m, r, seeded(1));
+    expect(m.wins).toBe(1);
+    const p = at(1);
+    p.practice = true;
+    levelWin(m, p, seeded(1));
+    expect(m.wins).toBe(1);
+  });
+});
+
+describe("Vending Machine", () => {
+  it("shows up in about half of level 2 runs, never on level 1, never before the boss", () => {
+    let n = 0;
+    for (let i = 0; i < 2000; i++) {
+      const r = createRun(seeded(i + 1), 2);
+      if (r.vendAt !== undefined) n++;
+      expect(r.vendAt === undefined || VENDING.after.includes(r.vendAt)).toBe(true);
+      expect(createRun(seeded(i + 1), 1).vendAt).toBeUndefined();
+    }
+    expect(n / 2000).toBeGreaterThan(0.42);
+    expect(n / 2000).toBeLessThan(0.58);
+    const r = createRun(seeded(1), 2);
+    r.vendAt = 5; r.fight = 5;
+    expect(vendNow(r)).toBe(false);
+  });
+
+  it("holds 2 upgraded cards and trades 6 HP for one", () => {
+    const r = createRun(seeded(1), 2);
+    const stock = stockVend(r, seeded(2));
+    expect(stock).toHaveLength(2);
+    expect(stock.every((id) => id.endsWith("+"))).toBe(true);
+    const hp = r.hp, size = r.deck.length;
+    expect(buyVend(r, 1).ok).toBe(true);
+    expect(r.hp).toBe(hp - VENDING.hp);
+    expect(r.deck).toHaveLength(size + 1);
+    expect(r.deck.at(-1)).toBe(stock[1]);
+    expect(r.vend).toEqual([]);
+  });
+
+  it("won't take HP you need to stay alive", () => {
+    const r = createRun(seeded(1), 2);
+    stockVend(r, seeded(2));
+    r.hp = VENDING.hp;
+    expect(buyVend(r, 0).ok).toBe(false);
+    expect(r.hp).toBe(VENDING.hp);
   });
 });

@@ -1,7 +1,7 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR, GILDED,
+  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR, GILDED, LEVELS, LEVEL, VENDING,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
@@ -10,6 +10,7 @@ import {
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
+  levelOf, emptyLevels, levelWin, vendNow, stockVend, buyVend, sparePrice, type LevelMeta,
   type Fight, type ForgeResult, type Offer, type Run,
 } from "./engine.ts";
 import { buzz, isMuted, isTumbling, pulse, reducedMotion, sfx, toggleMute, tumble } from "./fx.ts";
@@ -41,10 +42,16 @@ let unlocks: UnlockId[] = store.get<UnlockId[]>("csd_unlocks", []);
 const has = (u: UnlockId) => unlocks.includes(u);
 let benchSlots = Math.min(BENCH_SLOT.max, Number(store.get("csd_bench", 0)) || 0); // extra left-out slots bought
 const benchMax = () => LIMITS.maxBench + benchSlots;
+// Forge Levels: the highest level open, wins toward the next, and the level the next run uses.
+const LVL = "csd_levels";
+let levels: LevelMeta = { ...emptyLevels(), ...store.get<Partial<LevelMeta>>(LVL, {}) };
+levels.top = Math.max(1, Math.min(LEVELS.length, levels.top));
+levels.pick = Math.max(1, Math.min(levels.top, levels.pick));
+let levelMsg = ""; // shown on the end screen when a run opens a level
 
 // ---------- Screen state ----------
 
-type Screen = "prep" | "unlocks" | "stats" | "fight" | "reward" | "forge" | "win" | "lose";
+type Screen = "prep" | "unlocks" | "stats" | "fight" | "reward" | "vend" | "forge" | "win" | "lose";
 interface Mode {
   card: number;
   id: CardId;
@@ -70,6 +77,7 @@ let shop: Offer[] = [];
 let showDeck = false;
 let sel: Sel = null;
 let forgeMsg = "";
+let vendMsg = "";
 let prepMsg = "";
 let unlockMsg = "";
 let quitArmed = false;
@@ -96,7 +104,8 @@ function applySkin() {
 // ---------- Flow ----------
 
 function newRun() {
-  run = createRun(rng);
+  levelMsg = "";
+  run = createRun(rng, levels.pick);
   applySkin();
   prep();
 }
@@ -152,6 +161,21 @@ function winFight() {
 
 function pick(i: number) {
   takeReward(run, offers[i]);
+  if (vendNow(run)) {
+    run.vendAt = undefined; // once a run; a reload keeps the machine open through the save
+    stockVend(run, rng);
+    vendMsg = "";
+    screen = "vend";
+    render();
+    setTimeout(() => sfx("coin"), 150);
+    return;
+  }
+  toForge();
+}
+
+/** After the card pick (and the Vending Machine, if it showed up): the forge or the next fight. */
+function toForge() {
+  run.vend = undefined;
   if (!forgeNext(run)) {
     leaveForge();
     return;
@@ -736,6 +760,64 @@ function giveUp() {
 
 /** The perks panel and Unlocks button show only before fight 1 of a run. */
 const perkOpen = () => run.fight === 0 && !run.perkSet;
+
+/** Pick the Forge Level for this run. Only before fight 1, so the run starts fresh at that level. */
+function setLevel(lv: number) {
+  if (!perkOpen() || lv < 1 || lv > levels.top || lv === levelOf(run)) return;
+  levels.pick = lv;
+  store.set(LVL, levels);
+  run = createRun(rng, lv);
+  applySkin();
+  sfx("tap");
+  prep();
+}
+
+function levelPanel() {
+  const lv = levelOf(run);
+  const chips = LEVELS.map((_, i) => {
+    const n = i + 1, open = n <= levels.top;
+    return `<button class="chip lvl ${n === lv ? "on" : ""}" ${open ? `data-level="${n}"` : "disabled"} aria-label="Level ${n}${open ? "" : " (locked)"}">${open ? n : "🔒"}</button>`;
+  }).join("");
+  const twists = LEVELS.slice(1, lv).map((t, i) => `<li><b>${i + 2}.</b> ${t}</li>`).join("");
+  const next = levels.top >= LEVELS.length
+    ? "You've opened every level. Nice forging!"
+    : `Win ${plural(LEVEL.winsToOpen - levels.wins, "more run")} on Level ${levels.top} to open Level ${levels.top + 1}.`;
+  return `<div class="panel levels"><p class="small sub">Forge Level</p><div class="chips">${chips}</div>
+  ${lv === 1 ? `<p class="small">${LEVELS[0]}</p>` : `<ul class="twists">${twists}</ul>`}<p class="small">${next}</p></div>`;
+}
+
+// ---------- Vending Machine ----------
+
+function vendHTML() {
+  const stock = run.vend ?? [];
+  const broke = run.hp <= VENDING.hp;
+  const slots = stock.length
+    ? stock.map((id, i) => `<button class="card vslot" data-vend="${i}" data-hold="${id}" ${broke ? "disabled" : ""}><b>${cardName(id)}<span class="rare">Upgraded</span></b><span>${cardText(id)}</span><i class="vprice">${VENDING.hp} HP</i></button>`).join("")
+    : '<p class="small">The machine is empty now.</p>';
+  return `<div class="top"><h1>Vending Machine</h1>${wallet()}</div>
+  <div class="panel vend"><div class="vtop"><span class="vlight"></span><p class="small">A humming machine in the corner. It doesn't want coins. It wants HP.</p></div>
+  <div class="picks vslots">${slots}</div>
+  <p class="small">You have <b>${run.hp}</b> of ${maxHp(run)} HP.${broke && stock.length ? ` You need more than ${VENDING.hp} HP to buy.` : ""} You can take 1 card.</p>${vendMsg ? `<p class="small msg">${vendMsg}</p>` : ""}</div>
+  <button class="btn ${stock.length ? "ghost" : ""}" id="vleave">${stock.length ? "Walk away" : "Carry on"}</button>${quitBtn()}`;
+}
+
+function vendBuy(i: number) {
+  const id = run.vend?.[i];
+  if (!id) return;
+  askConfirm(`Take ${cardName(id)}?`, `It costs ${VENDING.hp} HP. You'll have ${run.hp - VENDING.hp} HP left for the rest of the run.`, `Pay ${VENDING.hp} HP`, () => {
+    const el = app.querySelector<HTMLElement>(`[data-vend="${i}"]`);
+    const r = buyVend(run, i);
+    vendMsg = r.msg;
+    if (!r.ok) return render();
+    sfx("coin");
+    buzz(20);
+    float(`-${VENDING.hp} HP`, "hurt");
+    if (el && !reducedMotion()) {
+      el.classList.add("vdrop");
+      setTimeout(render, 520);
+    } else render();
+  });
+}
 const ownedPerks = () => (Object.keys(PERKS) as PerkId[]).filter(has);
 
 // ---------- Confirm pop-up ----------
@@ -1329,9 +1411,9 @@ const skinChips = () =>
 function prepHTML() {
   const e = foeAt(run, run.fight);
   const short = run.deck.length < LIMITS.minDeck;
-  return `<div class="top"><h1>Get ready</h1>${wallet()}</div><p class="small" style="margin:-6px 0 0">Fight ${run.fight + 1} of ${ENEMIES.length}</p>
+  return `<div class="top"><h1>Get ready</h1>${wallet()}</div><p class="small" style="margin:-6px 0 0">Fight ${run.fight + 1} of ${ENEMIES.length}${levelOf(run) > 1 ? ` · Forge Level ${levelOf(run)}` : ""}</p>
   <div class="panel"><p class="name ${nameCls(e)}">Next: ${e.name}${isElite(run) ? " " + eliteTag : ""}</p>${e.ability ? `<p class="small ability">${ABILITY_TEXT[e.ability]}</p>` : e.lock ? '<p class="small ability">Locks one of your dice each turn, so cards can\'t change it.</p>' : ""}${isElite(run) ? '<p class="small">Elite fight: tougher than usual, but it pays more coins and offers upgraded cards.</p>' : ""}</div>
-  ${perkOpen() ? perkPanel() : ""}
+  ${perkOpen() ? levelPanel() + perkPanel() : ""}
   <div class="panel"><p class="small sub">Skin · ${SKINS[run.skin].b}</p><div class="chips">${skinChips()}</div>
   <hr class="split"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
   <p class="small sub">Left out: ${run.bench.length} of ${benchMax()} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
@@ -1343,7 +1425,7 @@ function forgeHTML() {
   let body: string, bar: string;
   if (forgeTab === "shop") {
     const spare = has("spare")
-      ? `<div class="offer ${canBuySpare(run) ? "" : "sold"}"><span class="swatch" style="background:var(--bone);color:var(--boneInk)">4</span><div class="otext"><b>Spare die</b><span class="small">A fourth die that rolls ${SPARE.faces.join(", ")}. Once per run.</span></div><button class="deckbtn" id="spare" ${canBuySpare(run) ? "" : "disabled"}>${canBuySpare(run) ? `${SPARE.price}c` : "Bought"}</button></div>`
+      ? `<div class="offer ${canBuySpare(run) ? "" : "sold"}"><span class="swatch" style="background:var(--bone);color:var(--boneInk)">4</span><div class="otext"><b>Spare die</b><span class="small">A fourth die that rolls ${SPARE.faces.join(", ")}. Once per run.</span></div><button class="deckbtn" id="spare" ${canBuySpare(run) ? "" : "disabled"}>${canBuySpare(run) ? `${sparePrice(run)}c` : "Bought"}</button></div>`
       : "";
     body = `<div class="shop">${spare}${shop
       .map((o, n) => {
@@ -1352,7 +1434,7 @@ function forgeHTML() {
         const txt = o.k === "skin" ? SKINS[o.id].b : cardText(o.id);
         const rare = o.k === "skin" && (SKIN_SPECIAL[o.id]?.chance ?? 1) < 1 ? ' <span class="rare">Rare</span>' : "";
         const sw = sk ? `<span class="swatch" style="background:${sk.bg};color:${sk.ink}">6</span>` : "";
-        return `<div class="offer ${o.sold ? "sold" : ""}" data-hold="${o.k === "skin" ? "skin:" : ""}${o.id}">${sw}<div class="otext"><b>${name}${rare}</b><span class="small">${txt}</span></div><button class="deckbtn" data-buy="${n}" ${o.sold ? "disabled" : ""}>${o.sold ? "Bought" : `${offerPrice(o)}c`}</button></div>`;
+        return `<div class="offer ${o.sold ? "sold" : ""}" data-hold="${o.k === "skin" ? "skin:" : ""}${o.id}">${sw}<div class="otext"><b>${name}${rare}</b><span class="small">${txt}</span></div><button class="deckbtn" data-buy="${n}" ${o.sold ? "disabled" : ""}>${o.sold ? "Bought" : `${offerPrice(o, run)}c`}</button></div>`;
       })
       .join("")}</div>`;
     bar = `<div class="acts"><button class="deckbtn" id="reshop" ${tokens < 1 ? "disabled" : ""}>Reset shop · 1 run token</button><span class="small">You have ${plural(tokens, "run token")}.</span></div><p class="small"><b>Skin on:</b> ${SKINS[run.skin].n}. ${SKINS[run.skin].b}</p>${run.skins.length > 1 ? `<div class="chips">${skinChips()}</div>` : ""}`;
@@ -1410,6 +1492,16 @@ function endHTML() {
     store.set("csd_tokens", tokens);
   }
   const won = screen === "win";
+  if (won && !demo) {
+    const up = levelWin(levels, run, rng);
+    store.set(LVL, levels);
+    if (up) {
+      tokens += up.tokens;
+      store.set("csd_tokens", tokens);
+      levelMsg = `Level ${up.opened} is open!${up.tokens ? ` You got ${plural(up.tokens, "bonus run token")}.` : ""} It's picked for your next run.`;
+      setTimeout(() => sfx("win"), 700);
+    }
+  }
   if (!demo) {
     const s = loadStats();
     if (recordRun(s, run, won, foeAt(run, run.fight).name)) store.set(STATS, s);
@@ -1420,7 +1512,7 @@ function endHTML() {
   const tok = run.gaveUp
     ? `A run you give up earns no token. You have ${plural(tokens, "token")}.`
     : `You earned 1 run token. You have ${tokens}. Spend tokens on Unlocks before your next fight 1, or 1 at the forge to reset the shop.`;
-  return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : run.gaveUp ? "Run ended" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">${tok}</p>${run.practice ? '<p class="small">Practice runs aren\'t counted in your run stats.</p>' : ""}</div><button class="btn" id="again">Start a new run</button><button class="btn ghost" id="stats">Run stats</button>`;
+  return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : run.gaveUp ? "Run ended" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">${tok}</p>${run.practice ? '<p class="small">Practice runs aren\'t counted in your run stats.</p>' : ""}</div>${levelMsg ? `<div class="panel lvlup"><p class="name">Level up</p><p class="small">${levelMsg}</p></div>` : won && !run.practice && levelOf(run) === levels.top && levels.top < LEVELS.length ? `<p class="small">Level ${levels.top}: ${levels.wins} of ${LEVEL.winsToOpen} wins toward Level ${levels.top + 1}.</p>` : ""}<button class="btn" id="again">Start a new run</button><button class="btn ghost" id="stats">Run stats</button>`;
 }
 
 // ---------- Run stats screen ----------
@@ -1458,6 +1550,8 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
   <li>The Meteor skin charges from 6s on your Attack dice (a molten 12 counts as two). At 4 charge, Call meteor: all your dice hit for triple, minus the enemy's block. You get no Guard that turn, and your dice come back over the next 2 turns: 1, then 2, then all. Charge resets each fight.</li>
   <li>Smelt melts two dice into one molten die, which can go past 6. A molten die on Attack adds 1 Burn for each point over 6. Burn hits the enemy at each End turn, ignores block, then drops by 1.</li>
+  <li>Forge Levels make runs harder. Pick a level before fight 1. Each level adds one twist and keeps the ones below it. Win 3 runs on your highest level to open the next. Opening Level 3 gives 2 bonus run tokens, Level 6 gives 3, and Level 8 gives 2 or 3.</li>
+  <li>From Level 2, a Vending Machine shows up after a fight in about half of runs. It holds 2 upgraded cards. Take one for 6 HP, or walk away.</li>
   <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
 </ul><button class="deckbtn" id="tutor" style="margin-top:8px">Play the tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
@@ -1592,6 +1686,7 @@ function draw() {
   if (screen === "prep") {
     app.innerHTML = prepHTML();
     on("[data-wear]", (b) => wear(b.dataset.wear as SkinId));
+    on("[data-level]", (b) => setLevel(Number(b.dataset.level)));
     on("[data-out]", (b) => {
       prepMsg = benchCard(run, b.dataset.out as DeckCard, benchMax()) ?? "";
       render();
@@ -1665,6 +1760,12 @@ function draw() {
     on("#reshop", resetShop);
     on("#spare", () => show(buySpareDie(run)));
     on("#leave", leaveForge);
+    return;
+  }
+  if (screen === "vend") {
+    app.innerHTML = vendHTML();
+    on("[data-vend]", (b) => vendBuy(Number(b.dataset.vend)));
+    on("#vleave", toForge);
     return;
   }
   if (screen === "reward") {

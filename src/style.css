@@ -302,3 +302,25 @@ ul.perks li{margin:2px 0}
 .float.grav{color:#c9a6ff;top:58%;font-size:24px}
 .float.grav.big{font-size:50px;top:24%;text-shadow:0 0 16px #7b4fd2}
 @media(prefers-reduced-motion:reduce){.die.pulled,.horizon.hgain,#foe.suck,.bhole{animation:none}.bhole{display:none}}
+/* Forge Levels */
+.levels .chips{gap:6px}
+.chip.lvl{min-width:40px;text-align:center;padding:9px 0}
+.chip.lvl:disabled{opacity:.45;cursor:default}
+.twists{margin:8px 0 4px;padding-left:0;list-style:none;display:grid;gap:3px;font-size:13px;color:var(--dim)}
+.twists b{color:var(--ember)}
+.lvlup{border-color:#ffc65c88;background:linear-gradient(180deg,#3a2e14,var(--panel));animation:lvlpop .6s cubic-bezier(.2,1.6,.4,1)}
+.lvlup .name{color:#ffc65c}
+@keyframes lvlpop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
+/* Vending Machine */
+.vend{border-color:#5ad1c255;background:linear-gradient(180deg,#14302c,var(--panel) 70%)}
+.vtop{display:flex;gap:10px;align-items:center}
+.vtop p{margin:0}
+.vlight{flex:none;width:12px;height:12px;border-radius:50%;background:#5ad1c2;box-shadow:0 0 10px #5ad1c2;animation:vhum 1.6s ease-in-out infinite}
+@keyframes vhum{50%{opacity:.35;box-shadow:0 0 3px #5ad1c2}}
+.vslots{margin:10px 0}
+.card.vslot{position:relative;border-color:#5ad1c266;background:#1b2a28;padding-right:64px}
+.card.vslot .rare{background:#123a35;border-color:#5ad1c255;color:#7fe6d8}
+.vprice{position:absolute;right:10px;top:50%;transform:translateY(-50%);font:700 13px/1 Archivo,sans-serif;font-style:normal;color:var(--bad);background:#3a1714;border:1px solid #ff5a4f55;border-radius:999px;padding:6px 8px}
+.card.vdrop{animation:vdrop .5s cubic-bezier(.5,0,.8,.4) forwards;pointer-events:none}
+@keyframes vdrop{30%{transform:translateY(-6px)}to{transform:translateY(90px) rotate(4deg);opacity:0}}
+@media(prefers-reduced-motion:reduce){.vlight,.lvlup,.card.vdrop{animation:none}}

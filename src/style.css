@@ -170,6 +170,7 @@ ul.perks li{margin:2px 0}
 .die.chained{outline:2px dashed #b89a6a;outline-offset:2px}
 /* Turn number, enemy abilities: Crucible Toad swallowing a card, boss lock and scorch */
 .turnno{color:var(--ember)}
+.demotag{color:#1a0f06;background:var(--ember);padding:2px 8px;border-radius:999px}
 .float.boss{color:#ffb27a;top:34%;font-size:26px;white-space:nowrap}
 .card.eaten{position:fixed;margin:0;z-index:30;pointer-events:none;animation:eaten .56s cubic-bezier(.5,0,.8,.4) forwards}
 @keyframes eaten{0%{transform:none}25%{transform:translateY(-14px) rotate(-6deg) scale(1.05)}100%{transform:translate(var(--dx),var(--dy)) rotate(30deg) scale(.15);opacity:.2}}

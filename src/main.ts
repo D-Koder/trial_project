@@ -74,6 +74,7 @@ let unlockMsg = "";
 let quitArmed = false;
 let quitT: number | undefined;
 let forgeTab: "shop" | "upgrade" | "remove" = "shop";
+let demo = false; // the tutorial demo: a practice fight kept apart from the real run
 
 const eliteTag = '<span class="rare elite">Elite</span>';
 const nameCls = (e: Enemy) => (e.boss ? "boss" : isElite(run) ? "elite" : "");
@@ -94,7 +95,6 @@ function applySkin() {
 
 function newRun() {
   run = createRun(rng);
-  if (tutPending()) tutFoe(); // the tutorial's set enemy, so Get ready names it too
   applySkin();
   prep();
 }
@@ -113,13 +113,7 @@ function startFight() {
   mode = null;
   // Every perk you own locks in when fight 1 starts.
   const perkLines = run.fight === 0 ? applyPerks(run, ownedPerks(), rng) : [];
-  const tut = tutPending();
-  if (tut) tutFoe();
   f = createFight(run, rng);
-  if (tut) {
-    f.tut = true;
-    tutDeck();
-  }
   perkLines.slice().reverse().forEach((l) => say(f, l));
   screen = "fight";
   turn();
@@ -549,7 +543,7 @@ function doResetShop() {
 
 /** The Give up button needs a second tap within 4 seconds, so it isn't pressed by mistake. */
 const quitBtn = () =>
-  `<button class="deckbtn quit ${quitArmed ? "armed" : ""}" id="quit">${quitArmed ? "Tap again to give up" : "Give up run"}</button>`;
+  demo ? "" : `<button class="deckbtn quit ${quitArmed ? "armed" : ""}" id="quit">${quitArmed ? "Tap again to give up" : "Give up run"}</button>`;
 
 function giveUp() {
   if (busy) return;
@@ -896,7 +890,7 @@ function prepHTML() {
   <div class="panel"><p class="small sub">Skin · ${SKINS[run.skin].b}</p><div class="chips">${skinChips()}</div>
   <hr class="split"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
   <p class="small sub">Left out: ${run.bench.length} of ${benchMax()} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
-  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button>${quitBtn()}${installHTML()}`;
+  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button><button class="btn ghost" id="tutor">Play the tutorial</button>${quitBtn()}${installHTML()}`;
 }
 
 function forgeHTML() {
@@ -991,7 +985,7 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Fights 3, 4 and 5 can be elite, at most 2 a run. You see the Elite tag before the fight. Elites have about a quarter more HP and each move is 1 stronger, but give 4 extra coins and offer upgraded cards.</li>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
   <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
-</ul><button class="deckbtn" id="tutor" style="margin-top:8px">Replay tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
+</ul><button class="deckbtn" id="tutor" style="margin-top:8px">Play the tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
 function fightHTML() {
   const e = f.e;
@@ -1003,7 +997,7 @@ function fightHTML() {
     : "";
   return `
   <div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div>
-  <div class="row small" style="margin-top:-6px"><span>Fight ${run.fight + 1} of ${ENEMIES.length} · <b class="turnno">Turn ${f.e.turn + 1}</b></span><button class="deckbtn coachdeck" id="deck">Deck (${run.deck.length})</button></div>
+  <div class="row small" style="margin-top:-6px"><span>${demo ? '<b class="demotag">Tutorial demo</b>' : `Fight ${run.fight + 1} of ${ENEMIES.length}`} · <b class="turnno">Turn ${f.e.turn + 1}</b></span><button class="deckbtn coachdeck" id="deck">Deck (${run.deck.length})</button></div>
   ${showDeck ? deckHTML() : ""}
   <div class="panel${poisonFx ? " toxic" : ""}" id="foe">
     <div class="row"><span class="name ${nameCls(e)}">${e.name}${isElite(run) ? " " + eliteTag : ""}</span><span class="intent ${kind}" id="intent">Next: ${kind === "atk" ? "Attack" : "Guard"} ${amt}</span></div>
@@ -1054,6 +1048,7 @@ function clearSave() {
   }
 }
 function saveRun() {
+  if (demo) return; // the tutorial demo never touches the real run's save
   if (busy) return; // mid End turn: keep the last steady state
   if (screen === "win" || screen === "lose") return clearSave();
   const s: Saved = { v: SAVE_V, run, f: screen === "fight" ? f : null, screen, offers, shop, forgeTab };
@@ -1088,6 +1083,7 @@ function render() {
 
 function draw() {
   document.querySelectorAll(".tapme").forEach((x) => x.remove());
+  if (demo && screen !== "fight") return exitDemo(); // the demo is one fight; it never reaches reward or end screens
   // A new screen starts at the top. Otherwise it keeps the old screen's scroll, e.g. the
   // reward screen opened scrolled down because End turn sits low on the fight screen.
   if (screen !== lastScreen) {
@@ -1107,6 +1103,7 @@ function draw() {
       render();
     });
     on("#go", startFight);
+    on("#tutor", startDemo);
     on("#unlocks", () => {
       unlockMsg = "";
       screen = "unlocks";
@@ -1195,18 +1192,15 @@ function draw() {
     setTimeout(() => sfx("roll"), 120);
     rollDice(f.dice.map((_, k) => k));
   }
-  on("#tutor", () => {
-    store.set("csd_tut", "");
-    if (f.tut && run.fight === 0 && f.e.turn === 0) startTutorial();
-    else say(f, "The tutorial plays again in the first fight of your next run.");
-    render();
-  });
+  on("#tutor", startDemo);
   coach();
 }
 
-// ---------- First-fight tutorial ----------
-// The first fight of a player's first run is scripted: a set enemy, set dice and a set hand,
-// so every player gets the same lesson. A dark overlay leaves only the part being explained lit.
+// ---------- Tutorial demo ----------
+// The tutorial is its own practice run, apart from the real game: a set enemy, set dice and a
+// set hand, so every player gets the same lesson. It opens on a first visit, and from Get ready
+// or How to play. It never saves, earns tokens or touches the real run, and when it ends the
+// player goes back to the real game. A dark overlay leaves only the part being explained lit.
 // Info steps have a Next button; action steps wait for the one tap they ask for, and a
 // "Tap" pointer marks it. Everything else is dimmed and can't be tapped.
 const TUT_FOE = "Rust Imp";
@@ -1221,7 +1215,6 @@ interface Step {
   back?: () => boolean; // go back a step (e.g. the card was unselected)
   after?: boolean; // put the box under the lit part (for the top row)
 }
-const tutPending = () => !store.get("csd_tut", "") && run.fight === 0;
 const foeHit = () => {
   const [k, n] = enemyMove(f);
   return k === "atk" ? n : 0;
@@ -1327,6 +1320,40 @@ function tutDice() {
   f.dice.forEach((d, k) => (d.v = TUT_DICE[k] ?? 1));
 }
 
+/** Open the demo. The real run stays saved as it is and comes back when the demo ends. */
+function startDemo() {
+  if (busy) return;
+  if (!demo && run) saveRun();
+  demo = true;
+  run = createRun(rng);
+  tutFoe();
+  applySkin();
+  poisonFx = 0;
+  mode = null;
+  showDeck = false;
+  quitArmed = false;
+  f = createFight(run, rng);
+  f.tut = true;
+  tutDeck();
+  screen = "fight";
+  lastScreen = null;
+  startTutorial();
+  turn();
+}
+/** Leave the demo for the real game: the saved run if there is one, otherwise a new run. */
+function exitDemo() {
+  demo = false;
+  tutStep = -1;
+  tutDoneBox = false;
+  store.set("csd_tut", "done");
+  busy = false;
+  mode = null;
+  showDeck = false;
+  poisonFx = 0;
+  lastScreen = null;
+  if (!loadRun()) newRun();
+}
+
 function startTutorial() {
   tutStep = 0;
   tutShown = -1;
@@ -1347,8 +1374,7 @@ function topBlock(el: HTMLElement) {
 
 /** Draw the current tutorial step over the fight screen, moving past steps the player has just done. */
 function coach() {
-  if (tutStep < 0 && !tutDoneBox && f.tut && !store.get("csd_tut", "") && f.e.turn === 0 && !busy) startTutorial();
-  if (busy) return;
+  if (!demo || busy) return;
   for (let guard = 0; guard < 20 && tutStep >= 0 && tutStep < TUT.length; guard++) {
     const st = TUT[tutStep];
     if (st.back?.()) tutStep--;
@@ -1365,12 +1391,15 @@ function coach() {
     if (!tutDoneBox) return;
     const dice = app.querySelector<HTMLElement>(".dice");
     if (!dice) return;
-    box.innerHTML = `<p class="small sub">Tutorial done</p><p>That's the basics. <b>Win this fight</b> to pick a new card for your deck.</p><div class="row"><span class="small">Replay it any time in How to play.</span><button class="btn tutnext" id="tutclose">Got it</button></div>`;
+    const back = store.get(SAVE, null) ? "Back to my run" : "Start my first run";
+    app.insertAdjacentHTML("beforeend", '<div class="tutdim" aria-hidden="true"></div>');
+    box.setAttribute("role", "dialog");
+    box.innerHTML = `<p class="small sub">Demo over</p><p>That's the basics: switch dice between <b>Attack</b> and <b>Guard</b>, play cards to change faces, then <b>End turn</b>.</p><p class="small">Play the tutorial again any time from Get ready or How to play.</p><div class="row" style="justify-content:flex-end"><button class="btn tutnext" id="tutclose">${back}</button></div>`;
     if (tutShown !== 99) box.classList.add("fresh");
     dice.before(box);
     box.querySelector("#tutclose")?.addEventListener("click", () => {
-      tutDoneBox = false;
-      render();
+      sfx("tap");
+      exitDemo();
     });
     if (tutShown !== 99) {
       tutShown = 99;
@@ -1388,14 +1417,11 @@ function coach() {
   if (target !== block) block.insertAdjacentHTML("beforeend", '<div class="spot-veil" aria-hidden="true"></div>');
   target.classList.add("spot", act ? "act" : "look");
   box.setAttribute("role", "dialog");
-  box.innerHTML = `<p class="small sub">Tutorial · ${tutStep + 1} of ${TUT.length}</p><p>${st.text()}</p><div class="row"><button class="deckbtn" id="tutskip">Skip tutorial</button>${act ? '<span class="small">Tap the lit part to go on</span>' : '<button class="btn tutnext" id="tutnext">Next</button>'}</div>`;
+  box.innerHTML = `<p class="small sub">Tutorial · ${tutStep + 1} of ${TUT.length}</p><p>${st.text()}</p><div class="row"><button class="deckbtn" id="tutskip">Skip demo</button>${act ? '<span class="small">Tap the lit part to go on</span>' : '<button class="btn tutnext" id="tutnext">Next</button>'}</div>`;
   if (tutShown !== tutStep) box.classList.add("fresh");
   if (st.after) block.after(box);
   else block.before(box);
-  box.querySelector("#tutskip")?.addEventListener("click", () => {
-    endTutorial();
-    render();
-  });
+  box.querySelector("#tutskip")?.addEventListener("click", exitDemo);
   box.querySelector("#tutnext")?.addEventListener("click", () => {
     tutStep++;
     sfx("tap");
@@ -1542,4 +1568,6 @@ document.addEventListener("contextmenu", (ev) => {
   if ((ev.target as HTMLElement).closest("[data-hold]")) ev.preventDefault();
 });
 
-if (!loadRun()) newRun();
+// A first visit opens the tutorial demo. Afterwards it opens the saved run, or a new one.
+if (!store.get("csd_tut", "")) startDemo();
+else if (!loadRun()) newRun();

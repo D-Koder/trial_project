@@ -460,7 +460,7 @@ async function endTurn() {
       sfx("coin");
       app.querySelectorAll(".die.atk, .die.grd").forEach((el) => {
         const k = Number((el as HTMLElement).dataset.die);
-        if (f.dice[k]?.v === 1) pulse(el, "goldflash");
+        if ((f.dice[k]?.v ?? 9) <= GILDED.face) pulse(el, "goldflash");
       });
     }, 250);
   }

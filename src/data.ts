@@ -139,8 +139,8 @@ export const SKINS = {
   toxic: { n: "Toxic", bg: "#9be36b", ink: "#13260a", sh: "#62a83c", b: "Each 1 or 2 adds 2 poison. It hits next turn, ignores block, then clears." },
   healing: { n: "Overshield", bg: "#ffc2d6", ink: "#3a0f1e", sh: "#d98aa6", b: "Heal 2 on perfect block." },
   frost: { n: "Frost", bg: "#c4e3f6", ink: "#0f2433", sh: "#8db6d1", b: "Each Guard die blocks 1 extra." },
-  gilded: { n: "Gilded", bg: "#f3cf6a", ink: "#2e2104", sh: "#c79a2a", b: "Each 1 you roll gives 1 coin at End turn, up to 3 coins a fight." },
-  anchor: { n: "Anchor", bg: "#9fb3c4", ink: "#101b26", sh: "#6f8598", b: "Guard over 3 carries over: half of the extra stays as block next turn." },
+  gilded: { n: "Gilded", bg: "#f3cf6a", ink: "#2e2104", sh: "#c79a2a", b: "Each 1 or 2 you roll gives 1 coin at End turn, up to 4 coins a fight." },
+  anchor: { n: "Anchor", bg: "#9fb3c4", ink: "#101b26", sh: "#6f8598", b: "Guard over 6 carries over: half of the extra stays as block next turn, up to 3." },
   horizon: { n: "Event Horizon", bg: "#3a2a5e", ink: "#efe4ff", sh: "#1d1233", b: "Each 1 or 2 you roll adds 2 Gravity at End turn. You get a Release card each fight that hits for all your Gravity, through block. It shows up less often than other cards." },
   meteor: { n: "Meteor", bg: "#ffb877", ink: "#2b0f02", sh: "#d9783a", b: "Each 6 on Attack adds 1 charge. At 4 charge, call a meteor: all your dice hit for triple. Your dice come back over the next 2 turns." },
 } satisfies Record<string, SkinDef>;
@@ -148,10 +148,10 @@ export const SKINS = {
 export type SkinId = keyof typeof SKINS;
 
 /** Meteor skin: 6s on Attack charge it; the meteor hits for mult x all your dice. Charge resets each fight. */
-export const METEOR = { need: 4, mult: 3 };
+export const METEOR = { need: 4, mult: 3, rebuild: 2 };
 /** Gilded skin: coins from 1s, capped per fight. Anchor skin: Guard above `over` carries half into next turn. */
-export const GILDED = { perFight: 3 };
-export const ANCHOR = { over: 3 };
+export const GILDED = { perFight: 4, face: 2 };
+export const ANCHOR = { over: 6, share: 0.5, max: 3 };
 
 export const SKIN_BONUS = { toxicPoison: 2, overshieldHeal: 2, frostBlock: 1 };
 

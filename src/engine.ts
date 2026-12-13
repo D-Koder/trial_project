@@ -558,7 +558,7 @@ export function callMeteor(run: Run, f: Fight) {
     d.met = true;
   });
   f.charge = 0;
-  f.reb = 2;
+  f.reb = METEOR.rebuild;
   return { raw, dmg, dead: f.e.hpNow <= 0 };
 }
 
@@ -595,17 +595,17 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
   const guard = guardTotal(f.dice, run.skin);
   f.block += guard;
   if (run.skin === "anchor" && guard > ANCHOR.over) {
-    f.anchor = Math.floor((guard - ANCHOR.over) / 2);
+    f.anchor = Math.min(ANCHOR.max, Math.floor((guard - ANCHOR.over) * ANCHOR.share));
     res.anchored = f.anchor;
     if (f.anchor) lines.push(`Anchor: ${f.anchor} block carries into next turn.`);
   }
   if (run.skin === "gilded") {
-    const got = Math.min(f.dice.filter((d) => !d.out && dieValue(d) === 1).length, GILDED.perFight - (f.gold ?? 0));
+    const got = Math.min(f.dice.filter((d) => !d.out && dieValue(d) <= GILDED.face).length, GILDED.perFight - (f.gold ?? 0));
     if (got > 0) {
       f.gold = (f.gold ?? 0) + got;
       run.coins += got;
       res.coins = got;
-      lines.push(`Gilded: your 1s give ${got} coin${got === 1 ? "" : "s"}.`);
+      lines.push(`Gilded: your 1s and 2s give ${got} coin${got === 1 ? "" : "s"}.`);
     }
   }
   if (run.skin === "horizon") {

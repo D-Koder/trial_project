@@ -694,21 +694,26 @@ describe("Thorn, Storm, Gilded and Anchor", () => {
     const g = fightWith([1, 2, 3]);
     expect(castStorm(g.f, 1, true)!.dmg).toBe(13);
   });
-  it("Gilded turns 1s into coins at End turn, up to 3 a fight", () => {
-    const { run, f } = fightWith([1, 1, 4], "gilded");
+  it("Gilded turns 1s and 2s into coins at End turn, up to 4 a fight", () => {
+    const { run, f } = fightWith([1, 2, 4], "gilded");
     const c = run.coins;
     expect(resolveTurn(run, f).coins).toBe(2);
-    f.dice = [1, 1, 1].map((v, k) => ({ v, slot: "atk" as const, lock: false, src: k }));
-    expect(resolveTurn(run, f).coins).toBe(1);
-    expect(run.coins).toBe(c + 3);
+    f.dice = [1, 2, 1].map((v, k) => ({ v, slot: "atk" as const, lock: false, src: k }));
+    expect(resolveTurn(run, f).coins).toBe(2);
+    expect(resolveTurn(run, f).coins).toBe(0);
+    expect(run.coins).toBe(c + 4);
   });
-  it("Anchor carries half of the Guard above 3 into next turn's block", () => {
+  it("Anchor carries half of the Guard above 6 into next turn's block, up to 3", () => {
     const { run, f } = fightWith([6, 5, 2], "anchor");
-    f.dice[0].slot = f.dice[1].slot = "grd"; // Guard 11 -> carries 4
+    f.dice[0].slot = f.dice[1].slot = "grd"; // Guard 11 -> 5 over 6 -> carries 2
     const r = resolveTurn(run, f);
-    expect(r.anchored).toBe(4);
+    expect(r.anchored).toBe(2);
     nextTurn(run, f, seeded(1));
-    expect(f.block).toBe(4);
+    expect(f.block).toBe(2);
+    f.dice = [6, 6, 6].map((v, k) => ({ v, slot: "grd" as const, lock: false, src: k })); // Guard 18 -> 12 over -> 6, capped at 3
+    expect(resolveTurn(run, f).anchored).toBe(3);
+    nextTurn(run, f, seeded(1));
+    expect(f.block).toBe(3);
     f.dice.forEach((d) => (d.slot = "atk"));
     resolveTurn(run, f);
     nextTurn(run, f, seeded(1));

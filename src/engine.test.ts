@@ -643,19 +643,23 @@ describe("Thorn, Storm, Gilded and Anchor", () => {
     f.e.hp = f.e.hpNow = 200;
     return { run, f };
   };
-  it("Thorn hits back for the die's number, double on a Guard match, +3 when upgraded", () => {
+  it("Thorn hits back for the number -1 (a 1 still hits 1), double on a Guard match, full number when upgraded", () => {
     const { run, f } = fightWith([5, 5, 2]);
     f.dice[0].slot = "grd";
     f.dice[0].thorn = "base";
-    expect(thornsFor(f.dice)).toBe(5);
+    expect(thornsFor(f.dice)).toBe(4);
     f.dice[1].slot = "grd";
-    expect(thornsFor(f.dice)).toBe(10);
+    expect(thornsFor(f.dice)).toBe(8);
     f.dice[0].thorn = "up";
-    expect(thornsFor(f.dice)).toBe(16);
+    expect(thornsFor(f.dice)).toBe(10);
+    const one = fightWith([1, 3, 4]);
+    one.f.dice[0].slot = "grd";
+    one.f.dice[0].thorn = "base";
+    expect(thornsFor(one.f.dice)).toBe(1);
     const hp = f.e.hpNow;
     const r = resolveTurn(run, f);
-    expect(r.thorns).toBe(16);
-    expect(f.e.hpNow).toBe(hp - 2 - 16);
+    expect(r.thorns).toBe(10);
+    expect(f.e.hpNow).toBe(hp - 2 - 10);
   });
   it("Thorn does nothing when the enemy guards, and can finish the enemy", () => {
     const { run, f } = fightWith([6, 1, 1]);

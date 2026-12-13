@@ -484,13 +484,13 @@ export interface TurnResult {
   lines: string[];
 }
 
-/** Thorn: each thorned Guard die hits back for its number (+bonus when upgraded), double if another Guard die shows the same number. */
-export function thornsFor(dice: Die[], upBonus = THORN.upBonus) {
+/** Thorn: each thorned Guard die hits back for its number -1 (a 1 still hits 1; upgraded hits the full number), double if another Guard die shows the same number. */
+export function thornsFor(dice: Die[], penalty = THORN.basePenalty) {
   const grd = dice.filter((d) => d.slot === "grd" && !d.out);
   return grd
     .filter((d) => d.thorn)
     .reduce((n, d) => {
-      const hit = dieValue(d) + (d.thorn === "up" ? upBonus : 0);
+      const hit = d.thorn === "up" ? dieValue(d) : Math.max(1, dieValue(d) - penalty);
       return n + (grd.some((x) => x !== d && dieValue(x) === dieValue(d)) ? hit * 2 : hit);
     }, 0);
 }
@@ -639,7 +639,7 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
     return res;
   }
   if (kind === "atk") {
-    res.thorns = thornsFor(f.dice, THORN.upBonus);
+    res.thorns = thornsFor(f.dice);
     if (res.thorns) {
       e.hpNow = Math.max(0, e.hpNow - res.thorns);
       lines.push(`Thorns hit ${e.name} back for ${res.thorns}.`);

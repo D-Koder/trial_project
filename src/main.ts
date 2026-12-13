@@ -1410,7 +1410,7 @@ function coach() {
     document.body.appendChild(finger);
     const r = target.getBoundingClientRect();
     finger.style.left = `${r.left + r.width / 2 + window.scrollX}px`;
-    finger.style.top = `${r.bottom + window.scrollY + 14}px`;
+    finger.style.top = `${r.bottom + window.scrollY + 22}px`;
   }
   if (tutShown !== tutStep) {
     tutShown = tutStep;

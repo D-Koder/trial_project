@@ -194,12 +194,13 @@ ul.perks li{margin:2px 0}
 .coach .tutnext{width:auto;min-width:120px;padding:12px 22px}
 .tutdim{position:fixed;inset:0;z-index:40;background:#000a}
 .spot-block{position:relative;z-index:45}
-.spot-veil{position:absolute;inset:0;z-index:1;background:#000a;border-radius:inherit}
+.spot-veil{position:absolute;inset:-8px -8px -18px;z-index:1;background:#000a;border-radius:inherit}
 .spot{position:relative;z-index:2}
 .spot-block.spot{z-index:45}
-.spot.act{animation:spotpulse 1.1s ease-in-out infinite}
+.spot.act{animation:spotglow 1.1s ease-in-out infinite}
 .die.spot.act,.card.spot.act,.btn.spot.act,.deckbtn.spot.act{box-shadow:0 0 0 4px #fff,0 0 22px 8px var(--ember)}
-@keyframes spotpulse{50%{transform:scale(1.04)}}
+@keyframes spotglow{50%{box-shadow:0 0 0 6px #fff,0 0 34px 14px var(--ember)}}
+.spot.look:not(.spot-block){outline:3px solid #fff;outline-offset:3px;border-radius:10px}
 .tapme{position:absolute;z-index:47;transform:translateX(-50%);background:#fff;color:#1a0f06;font:16px/1 "Archivo Black",sans-serif;padding:8px 12px;border-radius:999px;pointer-events:none;box-shadow:0 4px 14px #000a;animation:tapbob .9s ease-in-out infinite;white-space:nowrap}
 @keyframes tapbob{50%{transform:translate(-50%,-6px)}}
 @media(prefers-reduced-motion:reduce){.coach.fresh,.spot.act,.tapme{animation:none}}

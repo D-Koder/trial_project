@@ -5,7 +5,7 @@ import {
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
-  applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie,
+  applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie, smeltDice, burnFor, applyBurn,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -516,5 +516,49 @@ describe("Split and Throw", () => {
     f.dice[1].slot = f.dice[2].slot = "grd";
     resolveTurn(run, f);
     expect(f.e.whet).toBe(0);
+  });
+});
+
+describe("Smelt and Burn", () => {
+  const fightWith = (vals: number[]) => {
+    const run = createRun(seeded(7));
+    const f = createFight(run, seeded(7));
+    f.dice = vals.map((v, k) => ({ v, slot: "atk" as const, lock: false, src: k }));
+    f.e.moves = [["grd", 0]];
+    return { run, f };
+  };
+  it("melts two dice into one molten die past 6, capped at 12", () => {
+    const { f } = fightWith([5, 4, 6]);
+    expect(smeltDice(f, 1, 0)).toBe(0);
+    expect(f.dice.map((d) => d.v)).toEqual([9, 6]);
+    expect(f.dice[0].molten).toBe(true);
+    expect(smeltDice(f, 0, 1)).toBe(0);
+    expect(f.dice[0].v).toBe(12);
+    expect(smeltDice(f, 0, 0)).toBe(-1);
+  });
+  it("adds Burn for each point over 6 on Attack, then Burn ticks down through block", () => {
+    const { run, f } = fightWith([6, 3, 2]);
+    smeltDice(f, 0, 1); // molten 9
+    expect(burnFor(f.dice)).toBe(3);
+    f.dice[1].slot = "grd";
+    resolveTurn(run, f);
+    expect(f.e.burn).toBe(3);
+    f.e.block = 20;
+    const hp = f.e.hpNow;
+    expect(applyBurn(f)).toBe(3);
+    expect(applyBurn(f)).toBe(2);
+    expect(applyBurn(f)).toBe(1);
+    expect(applyBurn(f)).toBe(0);
+    expect(f.e.hpNow).toBe(hp - 6);
+  });
+  it("caps Burn per die at 4, adds none on Guard, and only some cards work on a molten die", () => {
+    const { f } = fightWith([6, 6, 1]);
+    smeltDice(f, 0, 1); // molten 12
+    expect(burnFor(f.dice)).toBe(4);
+    f.dice[0].slot = "grd";
+    expect(burnFor(f.dice)).toBe(0);
+    expect(canTargetDie("flip", 0, f.dice[0])).toBe(false);
+    expect(canTargetDie("hone", 0, f.dice[0])).toBe(true);
+    expect(cardEffect("nudgeUp", false, 9, () => 1, 12).v).toBe(10);
   });
 });

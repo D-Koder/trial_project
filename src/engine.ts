@@ -1,7 +1,7 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
   ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
-  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, STARTER,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, STARTER,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
@@ -27,7 +27,7 @@ export function shuffle<T>(a: T[], rng: Rng): T[] {
   return a;
 }
 
-const clamp = (v: number) => Math.max(1, Math.min(6, v));
+const clamp = (v: number, max = 6) => Math.max(1, Math.min(max, v));
 
 // ---------- Cards ----------
 
@@ -170,6 +170,7 @@ export interface Die {
   src?: number; // the die (index into run.dice) this one was rolled from
   half?: boolean; // Split: the extra die, gone next turn
   out?: boolean; // Throw: thrown at the enemy, sits out this turn
+  molten?: boolean; // Smelt: two dice melted into one; can go past 6
 }
 
 export interface FightEnemy extends Enemy {
@@ -177,6 +178,7 @@ export interface FightEnemy extends Enemy {
   block: number;
   turn: number;
   poison: number;
+  burn?: number; // Smelt: hits at each End turn, ignores block, then drops by 1
   whet?: number; // Whetstone Wraith: extra attack built up
   scorch?: number; // Forge Tyrant: faces scorched so far
   belly?: DeckCard[]; // Crucible Toad: swallowed cards
@@ -345,8 +347,12 @@ export function guardTotal(dice: Die[], skin: SkinId) {
 }
 
 /** Can this card act on this die? A locked die can't be changed, but Copy can copy from it. */
+/** Cards that work on a molten die: the rest only know faces 1 to 6. */
+export const MOLTEN_OK: CardId[] = ["nudgeUp", "nudgeDown", "hone", "shield", "hurl", "smelt"];
+
 export function canTargetDie(card: CardId, copyStep: number, die: Die, up = false) {
   if (die.out) return false;
+  if (die.molten && !MOLTEN_OK.includes(card)) return false;
   if (card === "pebble" && !up && die.v > 3) return false;
   if (card === "split" && die.v < 2) return false;
   if (!die.lock) return true;
@@ -360,12 +366,12 @@ export function echoRolls(v: number, up: boolean, roll: () => number): { rolls: 
 }
 
 /** Effect of a one-die card. Returns the new value and any HP cost. */
-export function cardEffect(card: CardId, up: boolean, v: number, roll: () => number): { v: number; hpCost: number } {
+export function cardEffect(card: CardId, up: boolean, v: number, roll: () => number, max = 6): { v: number; hpCost: number } {
   switch (card) {
-    case "nudgeUp": return { v: clamp(v + (up ? 2 : 1)), hpCost: 0 };
-    case "nudgeDown": return { v: clamp(v - (up ? 2 : 1)), hpCost: 0 };
+    case "nudgeUp": return { v: clamp(v + (up ? 2 : 1), max), hpCost: 0 };
+    case "nudgeDown": return { v: clamp(v - (up ? 2 : 1), max), hpCost: 0 };
     case "pebble": return { v: clamp(v + 1), hpCost: 0 };
-    case "hone": return { v: clamp(v + (up ? 3 : 2)), hpCost: 0 };
+    case "hone": return { v: clamp(v + (up ? 3 : 2), max), hpCost: 0 };
     case "flip": return { v: 7 - v, hpCost: 0 };
     case "hammer": return { v: 6, hpCost: up ? 0 : 2 };
     case "echo": return { v: echoRolls(v, up, roll).v, hpCost: 0 };
@@ -381,6 +387,30 @@ export function splitDie(f: Fight, k: number): boolean {
   d.v -= lo;
   f.dice.splice(k + 1, 0, { v: lo, slot: d.slot, lock: false, half: true, src: d.src ?? k, q: d.q });
   return true;
+}
+
+/** Smelt: die b melts into die a, which becomes molten (up to BURN.maxDie). Returns a's new index, or -1. */
+export function smeltDice(f: Fight, a: number, b: number): number {
+  const d = f.dice[a], x = f.dice[b];
+  if (!d || !x || a === b || d.lock || x.lock || d.out || x.out) return -1;
+  d.v = Math.min(BURN.maxDie, d.v + x.v);
+  d.molten = true;
+  d.half = false;
+  f.dice.splice(b, 1);
+  return b < a ? a - 1 : a;
+}
+
+/** Burn a molten Attack die will add at End turn: 1 per point over 6, up to BURN.perDie each. */
+export const burnFor = (dice: Die[]) =>
+  dice.filter((d) => d.molten && d.slot === "atk" && !d.out && d.v > 6).reduce((n, d) => n + Math.min(BURN.perDie, d.v - 6), 0);
+
+/** Burn hits once, ignoring block, then drops by 1. Returns the damage dealt. */
+export function applyBurn(f: Fight): number {
+  const b = f.e.burn ?? 0;
+  if (b <= 0) return 0;
+  f.e.hpNow = Math.max(0, f.e.hpNow - b);
+  f.e.burn = b - 1;
+  return b;
 }
 
 /** Throw: die k hits the enemy now for double its number (through the enemy's block) and sits out the turn. */
@@ -426,6 +456,11 @@ export function resolveTurn(run: Run, f: Fight): TurnResult {
     e.hpNow = 0;
     res.enemyDead = true;
     return res;
+  }
+  const burn = burnFor(f.dice);
+  if (burn) {
+    e.burn = Math.min(BURN.max, (e.burn ?? 0) + burn);
+    lines.push(`Your molten die sets ${e.name} on fire: Burn ${e.burn}.`);
   }
   const added = run.skin === "toxic" ? SKIN_BONUS.toxicPoison * f.dice.filter((d) => d.v <= 2 && !d.out).length : 0;
   if (added) {

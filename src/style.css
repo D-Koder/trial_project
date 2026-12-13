@@ -218,3 +218,17 @@ ul.perks li{margin:2px 0}
 .die.thrown{position:fixed;margin:0;z-index:30;pointer-events:none;animation:hurl .42s cubic-bezier(.45,0,.75,.5) forwards}
 @keyframes hurl{0%{transform:none}30%{transform:translate(calc(var(--dx) * .3),calc(var(--dy) * .3 - 40px)) rotate(200deg) scale(1.1)}100%{transform:translate(var(--dx),var(--dy)) rotate(560deg) scale(.35);opacity:.6}}
 @media(prefers-reduced-motion:reduce){.die.crack,.die.thrown{animation:none}}
+/* Smelt and Burn */
+.die.molten{background:radial-gradient(circle at 50% 40%,#ffd36b,#ff7a2a 55%,#b8321a);color:#2a0a02;box-shadow:inset 0 -6px 0 #8a2410,0 6px 0 #000a,0 0 16px #ff6a2a88;animation:moltenglow 1.6s ease-in-out infinite}
+.die.molten .p{background:#2a0a02}
+.die .num{grid-column:1/-1;grid-row:1/-1;place-self:center;font:clamp(24px,9vw,40px)/1 "Archivo Black",sans-serif;color:#2a0a02}
+.dice.five .die .num{font-size:clamp(18px,6vw,28px)}
+@keyframes moltenglow{50%{box-shadow:inset 0 -6px 0 #8a2410,0 6px 0 #000a,0 0 26px #ff8a3acc}}
+.die .mark.molten{background:#2a0a02;color:#ffb05a}
+.die.meltin{animation:meltin .45s ease-out}
+@keyframes meltin{0%{transform:scale(1.25);filter:brightness(1.8)}60%{transform:scale(.94)}100%{transform:none;filter:none}}
+.die.melting{position:fixed;margin:0;z-index:30;pointer-events:none}
+.burnchip{color:#1a0f06;background:#ff8a3a;padding:1px 7px;border-radius:999px;font:12px/1.4 "Archivo Black",sans-serif}
+.panel.burning{border-color:#ff7a2a;box-shadow:0 0 0 2px #ff7a2a inset,0 0 24px #ff6a2a66;background:linear-gradient(#3a160a,var(--panel))}
+.float.burn{color:#ff8a3a;top:30%;font-size:32px}
+@media(prefers-reduced-motion:reduce){.die.molten,.die.meltin{animation:none}}

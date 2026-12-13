@@ -1,12 +1,12 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT,
+  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
-  cardText, cardUpPrice, claimToken, splitDie, throwDie, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  cardText, cardUpPrice, claimToken, splitDie, throwDie, smeltDice, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
@@ -64,6 +64,7 @@ let screen: Screen = "prep";
 let rolled = false;
 let busy = false;
 let poisonFx = 0;
+let burnFx = 0; // Burn damage being shown on the enemy panel
 let offers: DeckCard[] = [];
 let shop: Offer[] = [];
 let showDeck = false;
@@ -110,7 +111,7 @@ function prep() {
 function startFight() {
   if (!canStartFight(run)) return;
   busy = false;
-  poisonFx = 0;
+  poisonFx = burnFx = 0;
   mode = null;
   // Every perk you own locks in when fight 1 starts.
   const perkLines = run.fight === 0 ? applyPerks(run, ownedPerks(), rng) : [];
@@ -213,8 +214,36 @@ function tapDie(k: number) {
   }
   const m = mode;
   if (!canTargetDie(m.id, m.step, d, m.up)) {
-    say(f, d.lock ? "That die is locked. You can still copy from it." : m.id === "split" ? "Split needs a die showing 2 or more." : "Pebble only works on a die showing 3 or less.");
+    say(f, d.lock ? "That die is locked. You can still copy from it." : d.molten ? "A molten die only takes Nudge, Hone, Shield, Throw or Smelt." : d.out ? "That die was thrown." : m.id === "split" ? "Split needs a die showing 2 or more." : "Pebble only works on a die showing 3 or less.");
     render();
+    return;
+  }
+  if (m.id === "smelt") {
+    if (m.step === 0) {
+      if (f.dice.filter((x) => !x.out && !x.lock).length < 2) {
+        say(f, "Smelt needs two dice it can melt.");
+        render();
+        return;
+      }
+      m.target = k;
+      m.step = 1;
+      sfx("tap");
+      render();
+      return;
+    }
+    if (m.target === undefined || k === m.target) return;
+    const a = m.target;
+    const ghost = dieEl(k)?.cloneNode(true) as HTMLElement | undefined;
+    const from = dieEl(k)?.getBoundingClientRect();
+    const sum = f.dice[a].v + d.v;
+    const at = smeltDice(f, a, k);
+    if (at < 0) return;
+    useCard(f, m.card);
+    const v = f.dice[at].v;
+    say(f, `Smelt: dice ${a + 1} and ${k + 1} melt into a molten ${v}${sum > v ? ` (it maxes out at ${BURN.maxDie})` : ""}.${v > 6 && f.dice[at].slot === "atk" ? ` It adds ${Math.min(BURN.perDie, v - 6)} Burn at End turn.` : ""}`);
+    mode = null;
+    render();
+    smeltFx(at, ghost, from);
     return;
   }
   if (m.id === "split") {
@@ -298,7 +327,7 @@ function tapDie(k: number) {
     echoed = r.rolls;
     d.v = r.v;
   } else {
-    const r = cardEffect(m.id, m.up, d.v, () => rollFace(facesOf(run, f, d.src ?? k), rng));
+    const r = cardEffect(m.id, m.up, d.v, () => rollFace(facesOf(run, f, d.src ?? k), rng), d.molten ? BURN.maxDie : 6);
     d.v = r.v;
     run.hp -= r.hpCost;
   }
@@ -436,7 +465,27 @@ async function endTurn() {
     render();
     await wait(1400);
     if (gone()) return;
-    poisonFx = 0;
+    poisonFx = burnFx = 0;
+    if (f.e.hpNow <= 0) {
+      busy = false;
+      winFight();
+      return;
+    }
+  }
+
+  // 4b. Burn from a molten die: hits through block, then drops by 1.
+  if ((f.e.burn ?? 0) > 0) {
+    const b = applyBurn(f);
+    sfx("hit");
+    float(`-${b} Burn`, "burn");
+    res.lines.push(`Burn deals ${b}.`);
+    f.log = [res.lines.join(" ")];
+    burnFx = b;
+    render();
+    pulse(app.querySelector("#foe"), "jolt");
+    await wait(900);
+    if (gone()) return;
+    burnFx = 0;
     if (f.e.hpNow <= 0) {
       busy = false;
       winFight();
@@ -491,7 +540,7 @@ async function scorchFx(k: number, from: number) {
   const el = dieEl(k);
   if (!el) return;
   const setPips = (v: number) =>
-    (Array.from(el.children).slice(0, 9) as HTMLElement[]).forEach((c, i) => (c.className = PIPS[v].includes(i) ? "p" : ""));
+    (Array.from(el.children).slice(0, 9) as HTMLElement[]).forEach((c, i) => (c.className = (PIPS[v] ?? []).includes(i) ? "p" : ""));
   pendingFx++;
   try {
     setPips(from);
@@ -783,7 +832,7 @@ function echoFx(k: number, rolls: number[], from: number) {
 let pendingFx = 0;
 function setPips(el: HTMLElement, v: number) {
   const cells = Array.from(el.children).slice(0, 9) as HTMLElement[];
-  cells.forEach((c, i) => (c.className = PIPS[v].includes(i) ? "p" : ""));
+  cells.forEach((c, i) => (c.className = (PIPS[v] ?? []).includes(i) ? "p" : ""));
 }
 /**
  * Flip: build a real 3D die over the tile and roll it two quarter turns forward,
@@ -813,7 +862,7 @@ function rollCube(el: HTMLElement, from: number, to: number) {
     `<div class="cube" style="width:${W}px;height:${r.height}px">` +
     faces
       .map(([v, rot]) => {
-        const cells = Array.from({ length: 9 }, (_, i) => (PIPS[v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
+        const cells = Array.from({ length: 9 }, (_, i) => ((PIPS[v] ?? []).includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
         return `<div class="face" style="${face};transform:${rot} translateZ(${d}px)">${cells}</div>`;
       })
       .join("") +
@@ -837,6 +886,39 @@ function rollCube(el: HTMLElement, from: number, to: number) {
   anim.oncancel = finish;
   setTimeout(finish, 900); // safety net
 }
+/** Smelt: the melted die slides into the one you kept, which flares up molten. */
+function smeltFx(k: number, ghost?: HTMLElement, from?: DOMRect) {
+  sfx("slam");
+  buzz(40);
+  const to = dieEl(k);
+  if (!to || !ghost || !from || reducedMotion() || typeof ghost.animate !== "function") return pulse(to, "meltin");
+  const b = to.getBoundingClientRect();
+  ghost.removeAttribute("data-die");
+  ghost.classList.add("melting");
+  Object.assign(ghost.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+  document.body.appendChild(ghost);
+  pendingFx++;
+  const anim = ghost.animate(
+    [
+      { transform: "none", opacity: 1, filter: "none" },
+      { transform: `translate(${(b.left - from.left) * 0.5}px,-18px) scale(.9)`, opacity: 1, filter: "brightness(1.4) sepia(1) saturate(5) hue-rotate(-25deg)", offset: 0.5 },
+      { transform: `translate(${b.left - from.left}px,${b.top - from.top}px) scale(.4)`, opacity: 0, filter: "brightness(1.8) sepia(1) saturate(6) hue-rotate(-25deg)" },
+    ],
+    { duration: 420, easing: "cubic-bezier(.4,0,.7,.4)", fill: "forwards" },
+  );
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    ghost.remove();
+    pendingFx--;
+    pulse(dieEl(k), "meltin");
+  };
+  anim.onfinish = finish;
+  anim.oncancel = finish;
+  setTimeout(finish, 800);
+}
+
 /** Split: the die cracks, and the new half slides out of it into its own spot in the row. */
 function splitFx(k: number) {
   sfx("slam");
@@ -935,21 +1017,22 @@ function hint() {
   if (mode.id === "reroll") return mode.used ? "Reroll: tap one more die, or press Done." : "Reroll: tap a die to reroll.";
   if (mode.id === "pebble" && !mode.up) return "Pebble: tap a die showing 3 or less.";
   if (mode.id === "split") return "Split: tap a die showing 2 or more.";
+  if (mode.id === "smelt") return mode.step === 0 ? "Smelt: tap the die to keep." : "Smelt: now tap the die to melt into it.";
   if (mode.id === "hurl") return "Throw: tap a die to throw at the enemy.";
   return `${mode.name}: tap a die.`;
 }
 
 function dieHTML(d: Fight["dice"][number], k: number) {
-  const target = mode?.id === "copy" && mode.step === 1 && mode.target === k;
+  const target = (mode?.id === "copy" || mode?.id === "smelt") && mode.step === 1 && mode.target === k;
   const src = d.half ? -1 : (d.src ?? k); // a split-off die has no faces of its own to mark as scorched
-  const cls = ["die", d.slot, d.lock ? "locked" : "", d.chain ? "chained" : "", target ? "target" : "", d.out ? "out" : "", d.half ? "half" : ""].join(" ");
-  const cells = Array.from({ length: 9 }, (_, i) => (PIPS[d.v].includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
+  const cls = ["die", d.slot, d.lock ? "locked" : "", d.chain ? "chained" : "", target ? "target" : "", d.out ? "out" : "", d.half ? "half" : "", d.molten ? "molten" : ""].join(" ");
+  const cells = d.v > 6 ? `<span class="num">${d.v}</span>` : Array.from({ length: 9 }, (_, i) => ((PIPS[d.v] ?? []).includes(i) ? '<span class="p"></span>' : "<span></span>")).join("");
   const quenched = d.q && d.v === 6;
   // Faces the Forge Tyrant turned into a 1 this fight, shown as e.g. "6→1".
   const burnt = src < 0 ? [] : (f.faces?.[src] ?? []).map((v, j) => (v !== run.dice[src]?.[j] ? run.dice[src][j] : 0)).filter(Boolean);
-  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${burnt.length ? ", scorched" : ""}, ${d.out ? "thrown" : d.slot === "atk" ? "attack" : "guard"}${d.half ? ", split off" : ""}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
+  const label = `Die ${k + 1}, ${d.v}${quenched ? " counting as 4" : ""}${burnt.length ? ", scorched" : ""}, ${d.out ? "thrown" : d.slot === "atk" ? "attack" : "guard"}${d.half ? ", split off" : ""}${d.molten ? `, molten${d.v > 6 && d.slot === "atk" ? `, adds ${Math.min(BURN.perDie, d.v - 6)} Burn` : ""}` : ""}${d.lock ? ", locked" : ""}${d.chain ? ", chained" : ""}`;
   const tag = d.out ? "THROWN" : d.slot === "atk" ? "ATTACK" : d.dbl ? "GUARD x2" : "GUARD";
-  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${d.half ? '<span class="mark half">SPLIT</span>' : ""}${quenched ? '<span class="mark q">=4</span>' : ""}${burnt.length ? `<span class="mark burnt">${burnt.join(",")}\u21921</span>` : ""}<span class="tag">${tag}</span></button>`;
+  return `<button class="${cls}" data-die="${k}" aria-label="${label}">${cells}${d.lock ? '<span class="lock">LOCK</span>' : ""}${d.chain ? '<span class="mark chain">CHAIN</span>' : ""}${d.half ? '<span class="mark half">SPLIT</span>' : ""}${d.molten ? `<span class="mark molten">${d.v > 6 && d.slot === "atk" && !d.out ? `+${Math.min(BURN.perDie, d.v - 6)} BURN` : "MOLTEN"}</span>` : ""}${quenched ? '<span class="mark q">=4</span>' : ""}${burnt.length ? `<span class="mark burnt">${burnt.join(",")}\u21921</span>` : ""}<span class="tag">${tag}</span></button>`;
 }
 
 const countOf = (a: DeckCard[]) => {
@@ -1108,6 +1191,7 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Before each fight you can swap your skin and leave cards out of your deck. You need at least 8 cards and can leave out only 1. Cards you leave out stay yours. You can own at most 2 copies of any card.</li>
   <li>Fights 3, 4 and 5 can be elite, at most 2 a run. You see the Elite tag before the fight. Elites have about a quarter more HP and each move is 1 stronger, but give 4 extra coins and offer upgraded cards.</li>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
+  <li>Smelt melts two dice into one molten die, which can go past 6. A molten die on Attack adds 1 Burn for each point over 6. Burn hits the enemy at each End turn, ignores block, then drops by 1.</li>
   <li>Every run you finish, won or lost, gives 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
 </ul><button class="deckbtn" id="tutor" style="margin-top:8px">Play the tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
@@ -1123,14 +1207,14 @@ function fightHTML() {
   <div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div>
   <div class="row small" style="margin-top:-6px"><span>${demo ? '<b class="demotag">Tutorial demo</b>' : `Fight ${run.fight + 1} of ${ENEMIES.length}`} · <b class="turnno">Turn ${f.e.turn + 1}</b></span><button class="deckbtn coachdeck" id="deck">Deck (${run.deck.length})</button></div>
   ${showDeck ? deckHTML() : ""}
-  <div class="panel${poisonFx ? " toxic" : ""}" id="foe">
+  <div class="panel${poisonFx ? " toxic" : ""}${burnFx ? " burning" : ""}" id="foe">
     <div class="row"><span class="name ${nameCls(e)}">${e.name}${isElite(run) ? " " + eliteTag : ""}</span><span class="intent ${kind}" id="intent">Next: ${kind === "atk" ? "Attack" : "Guard"} ${amt}</span></div>
     <div class="bar"><i style="width:${(e.hpNow / e.hp) * 100}%"></i></div>
-    <div class="row small" style="margin-top:4px"><span>${e.hpNow} / ${e.hp} HP</span><span>${e.block ? `Block ${e.block}` : ""}</span></div>${abilityNote(f) ? `<p class="small ability">${abilityNote(f)}</p>` : ""}${bubbles}
+    <div class="row small" style="margin-top:4px"><span>${e.hpNow} / ${e.hp} HP</span><span>${e.burn ? `<b class="burnchip">Burn ${e.burn}</b> ` : ""}${e.block ? `Block ${e.block}` : ""}</span></div>${abilityNote(f) ? `<p class="small ability">${abilityNote(f)}</p>` : ""}${bubbles}
   </div>
   <div class="dice ${["", "", "", "", "four", "five"][f.dice.length] ?? "five"}">${f.dice.map(dieHTML).join("")}</div>
   <div class="totals">
-    <div class="tot a"><span class="small">Attack</span><b>${A.t}</b><span class="small">${A.bonus ? `includes +${A.bonus} match bonus` : "match faces for a bonus"}</span></div>
+    <div class="tot a"><span class="small">Attack</span><b>${A.t}</b><span class="small">${A.bonus ? `includes +${A.bonus} match bonus` : "match faces for a bonus"}${burnFor(f.dice) ? ` · +${burnFor(f.dice)} Burn` : ""}</span></div>
     <div class="tot g"><span class="small">Guard</span><b>${guardTotal(f.dice, run.skin)}</b><span class="small">${f.dice.some((d) => d.dbl && d.slot === "grd") ? "includes a doubled die" : "blocks enemy damage"}</span></div>
   </div>${run.skin !== "bone" ? `<p class="small skinline"><b>${SKINS[run.skin].n} skin:</b> ${SKINS[run.skin].b}</p>` : ""}
   <div class="hint">${hint()}${mode?.used ? ' <button class="btn ghost" id="done" style="width:auto;padding:8px 14px;font-size:14px;min-height:36px">Done</button>' : ""}</div>
@@ -1191,7 +1275,7 @@ function loadRun(): boolean {
     forgeTab = s.forgeTab ?? "shop";
     mode = null;
     busy = false;
-    poisonFx = 0;
+    poisonFx = burnFx = 0;
     applySkin();
     render();
     return true;
@@ -1450,7 +1534,7 @@ function startDemo() {
   run = createRun(rng);
   tutFoe();
   applySkin();
-  poisonFx = 0;
+  poisonFx = burnFx = 0;
   mode = null;
   showDeck = false;
   quitArmed = false;
@@ -1471,7 +1555,7 @@ function exitDemo() {
   busy = false;
   mode = null;
   showDeck = false;
-  poisonFx = 0;
+  poisonFx = burnFx = 0;
   lastScreen = null;
   if (!loadRun()) newRun();
 }

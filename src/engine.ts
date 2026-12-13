@@ -64,6 +64,9 @@ export interface Run {
   perks?: PerkId[]; // every owned perk, locked in when fight 1 starts
   perkSet?: boolean; // true once the perks have been applied (fight 1 started)
   foes?: Enemy[]; // this run's 6 enemies (older saves: the fixed ENEMIES list)
+  turns?: number; // End turn presses this run (older saves: counted from when they loaded)
+  practice?: boolean; // used "Try the forge now": kept out of run stats
+  statsDone?: boolean; // true once this run is counted in the run stats
 }
 
 export const maxHp = (run: Run) => run.maxHp ?? CONFIG.hp;
@@ -562,6 +565,49 @@ export function claimToken(run: Run): boolean {
   if (run.tokenGiven) return false;
   run.tokenGiven = true;
   return true;
+}
+
+// ---------- Run stats ----------
+// Kept on the device across runs. The tutorial demo and practice runs don't count.
+
+export interface Stats {
+  runs: number;
+  wins: number;
+  quits: number; // runs ended with Give up
+  streak: number; // wins in a row right now
+  best: number; // longest win streak
+  furthest: number; // furthest fight reached (1 to 6)
+  fastest: number; // fewest turns in a won run (0: no win yet)
+  killers: Record<string, number>; // enemy name → runs it ended
+}
+
+export const emptyStats = (): Stats => ({ runs: 0, wins: 0, quits: 0, streak: 0, best: 0, furthest: 0, fastest: 0, killers: {} });
+
+/** Counts a finished run once. Returns false if it was already counted or doesn't count. */
+export function recordRun(s: Stats, run: Run, won: boolean, foe: string): boolean {
+  if (run.statsDone || run.practice) return false;
+  run.statsDone = true;
+  s.runs++;
+  s.furthest = Math.max(s.furthest, run.fight + 1);
+  if (won) {
+    s.wins++;
+    s.streak++;
+    s.best = Math.max(s.best, s.streak);
+    const t = run.turns ?? 0;
+    if (t > 0 && (!s.fastest || t < s.fastest)) s.fastest = t;
+  } else {
+    s.streak = 0;
+    if (run.gaveUp) s.quits++;
+    else s.killers[foe] = (s.killers[foe] ?? 0) + 1;
+  }
+  return true;
+}
+
+/** The enemy that has ended the most runs, with its count (ties: the first one counted). */
+export function toughest(s: Stats): [string, number] | null {
+  let top: [string, number] | null = null;
+  for (const [n, c] of Object.entries(s.killers)) if (!top || c > top[1]) top = [n, c];
+  return top;
 }
 
 // ---------- Token unlocks ----------

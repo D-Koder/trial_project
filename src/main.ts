@@ -6,7 +6,7 @@ import {
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
-  cardText, cardUpPrice, claimToken, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  cardText, cardUpPrice, claimToken, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
@@ -44,7 +44,7 @@ const benchMax = () => LIMITS.maxBench + benchSlots;
 
 // ---------- Screen state ----------
 
-type Screen = "prep" | "unlocks" | "fight" | "reward" | "forge" | "win" | "lose";
+type Screen = "prep" | "unlocks" | "stats" | "fight" | "reward" | "forge" | "win" | "lose";
 interface Mode {
   card: number;
   id: CardId;
@@ -74,6 +74,7 @@ let unlockMsg = "";
 let quitArmed = false;
 let quitT: number | undefined;
 let forgeTab: "shop" | "upgrade" | "remove" = "shop";
+let statsBack: Screen = "prep"; // where Back on the stats screen goes
 let demo = false; // the tutorial demo: a practice fight kept apart from the real run
 
 const eliteTag = '<span class="rare elite">Elite</span>';
@@ -309,6 +310,7 @@ async function endTurn() {
   if (busy) return;
   mode = null;
   busy = true;
+  if (!demo) run.turns = (run.turns ?? 0) + 1;
   // Lock the buttons without redrawing, so a spin or bump that's still playing isn't cut off.
   app.querySelectorAll("button").forEach((b) => (b.disabled = true));
   const fx = f;
@@ -890,7 +892,7 @@ function prepHTML() {
   <div class="panel"><p class="small sub">Skin · ${SKINS[run.skin].b}</p><div class="chips">${skinChips()}</div>
   <hr class="split"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
   <p class="small sub">Left out: ${run.bench.length} of ${benchMax()} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
-  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button><button class="btn ghost" id="tutor">Play the tutorial</button>${quitBtn()}${installHTML()}`;
+  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button><button class="btn ghost" id="tutor">Play the tutorial</button><button class="btn ghost" id="stats">Run stats</button>${quitBtn()}${installHTML()}`;
 }
 
 function forgeHTML() {
@@ -965,13 +967,40 @@ function endHTML() {
     store.set("csd_tokens", tokens);
   }
   const won = screen === "win";
+  if (!demo) {
+    const s = loadStats();
+    if (recordRun(s, run, won, foeAt(run, run.fight).name)) store.set(STATS, s);
+  }
   const line = won
     ? `You beat all ${ENEMIES.length} fights with ${run.hp} HP left.`
     : run.gaveUp ? `You gave up in fight ${run.fight + 1} of ${ENEMIES.length}.` : `You fell in fight ${run.fight + 1} of ${ENEMIES.length}.`;
   const tok = run.gaveUp
     ? `A run you give up earns no token. You have ${plural(tokens, "token")}.`
     : `You earned 1 run token. You have ${tokens}. Spend tokens on Unlocks before your next fight 1, or 1 at the forge to reset the shop.`;
-  return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : run.gaveUp ? "Run ended" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">${tok}</p></div><button class="btn" id="again">Start a new run</button>`;
+  return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : run.gaveUp ? "Run ended" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">${tok}</p>${run.practice ? '<p class="small">Practice runs aren\'t counted in your run stats.</p>' : ""}</div><button class="btn" id="again">Start a new run</button><button class="btn ghost" id="stats">Run stats</button>`;
+}
+
+// ---------- Run stats screen ----------
+const STATS = "csd_stats";
+const loadStats = (): Stats => ({ ...emptyStats(), ...store.get<Partial<Stats>>(STATS, {}) });
+
+function statsHTML() {
+  const s = loadStats();
+  const tile = (v: string | number, l: string) => `<div class="stile"><b>${v}</b><span class="small">${l}</span></div>`;
+  const top = toughest(s);
+  const body = s.runs
+    ? `<div class="sgrid">${tile(s.runs, "Runs played")}${tile(s.wins, "Runs won")}${tile(Math.round((s.wins / s.runs) * 100) + "%", "Win rate")}${tile(s.streak, "Win streak now")}${tile(s.best, "Best win streak")}${tile(`${s.furthest} of ${ENEMIES.length}`, "Furthest fight")}${tile(s.fastest ? s.fastest : "-", "Fastest win (turns)")}${tile(s.quits, "Runs given up")}</div>
+    <div class="panel"><p class="small sub" style="margin:0">Toughest enemy</p>${top ? `<p class="name">${top[0]}</p><p class="small">Ended ${plural(top[1], "run")} so far.</p>` : '<p class="small">No enemy has beaten you yet.</p>'}</div>`
+    : `<div class="panel"><p class="small">No runs finished yet. Win or lose a run and your stats show up here.</p></div>`;
+  return `<div class="top"><h1>Run stats</h1>${wallet()}</div>
+  <p class="small" style="margin:-6px 0 0">Saved on this device. The tutorial demo and practice runs don't count.</p>
+  ${body}<button class="btn" id="back">Back</button>`;
+}
+
+function openStats() {
+  statsBack = screen;
+  screen = "stats";
+  render();
 }
 
 const RULES = `<details class="rules"><summary>How to play</summary><ul>
@@ -1050,8 +1079,9 @@ function clearSave() {
 function saveRun() {
   if (demo) return; // the tutorial demo never touches the real run's save
   if (busy) return; // mid End turn: keep the last steady state
-  if (screen === "win" || screen === "lose") return clearSave();
-  const s: Saved = { v: SAVE_V, run, f: screen === "fight" ? f : null, screen, offers, shop, forgeTab };
+  const at = screen === "stats" ? statsBack : screen; // the stats screen saves the screen it was opened from
+  if (at === "win" || at === "lose") return clearSave();
+  const s: Saved = { v: SAVE_V, run, f: at === "fight" ? f : null, screen: at, offers, shop, forgeTab };
   store.set(SAVE, s);
 }
 function loadRun(): boolean {
@@ -1104,6 +1134,7 @@ function draw() {
     });
     on("#go", startFight);
     on("#tutor", startDemo);
+    on("#stats", openStats);
     on("#unlocks", () => {
       unlockMsg = "";
       screen = "unlocks";
@@ -1129,6 +1160,15 @@ function draw() {
   if (screen === "win" || screen === "lose") {
     app.innerHTML = endHTML();
     on("#again", newRun);
+    on("#stats", openStats);
+    return;
+  }
+  if (screen === "stats") {
+    app.innerHTML = statsHTML();
+    on("#back", () => {
+      screen = statsBack;
+      render();
+    });
     return;
   }
   if (screen === "forge") {
@@ -1178,6 +1218,7 @@ function draw() {
     render();
   });
   on("#tryForge", () => {
+    run.practice = true; // a shortcut run: kept out of run stats
     run.fight = 4;
     run.coins = 14;
     showDeck = false;

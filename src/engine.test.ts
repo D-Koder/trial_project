@@ -5,7 +5,7 @@ import {
   attackTotal, benchCard, buyOffer, canAdd, canTargetDie, cardDropPrice, cardEffect, cardUpPrice, claimToken,
   coinsFor, createFight, createRun, enemyFor, faceDropPrice, guardTotal, isElite, makeShop, offerPrice, removeCard,
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
-  applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp,
+  applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -441,5 +441,30 @@ describe("enemy line-up and abilities", () => {
     expect(f.e.scorch).toBe(3); // turns 2, 4 and 6
     expect(f.faces!.flat().filter((v) => v === 1).length).toBe(3 + 3);
     expect(run.dice.flat()).toEqual([1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe("run stats", () => {
+  const fin = (fight: number, extra: Partial<ReturnType<typeof createRun>> = {}) => ({ ...createRun(seeded(3)), fight, ...extra });
+  it("counts wins, streaks, fastest win and furthest fight", () => {
+    const s = emptyStats();
+    expect(recordRun(s, fin(5, { turns: 22 }), true, "Die Warden")).toBe(true);
+    expect(recordRun(s, fin(5, { turns: 18 }), true, "Forge Tyrant")).toBe(true);
+    expect(s).toMatchObject({ runs: 2, wins: 2, streak: 2, best: 2, furthest: 6, fastest: 18 });
+    recordRun(s, fin(2), false, "Coal Hound");
+    expect(s).toMatchObject({ runs: 3, streak: 0, best: 2, killers: { "Coal Hound": 1 } });
+  });
+  it("counts a run once, skips practice runs, and keeps give-ups off the enemy list", () => {
+    const s = emptyStats();
+    const r = fin(1);
+    recordRun(s, r, false, "Ash Moth");
+    expect(recordRun(s, r, false, "Ash Moth")).toBe(false);
+    expect(recordRun(s, fin(4, { practice: true }), true, "Die Warden")).toBe(false);
+    recordRun(s, fin(3, { gaveUp: true }), false, "Slag Knight");
+    expect(s).toMatchObject({ runs: 2, quits: 1, killers: { "Ash Moth": 1 } });
+    recordRun(s, fin(3), false, "Slag Knight");
+    recordRun(s, fin(3), false, "Slag Knight");
+    expect(toughest(s)).toEqual(["Slag Knight", 2]);
+    expect(toughest(emptyStats())).toBeNull();
   });
 });

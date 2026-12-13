@@ -184,3 +184,4 @@ ul.perks li{margin:2px 0}
 @media(prefers-reduced-motion:reduce){.card.eaten,.gulp,.bossglow,.die.lockin,.die.scorch{animation:none}}
 .die .mark.burnt{background:#a8401f;color:#fff}
 .die.burning{background:#ffd9b8}.die.burning .p{background:#d4471c;box-shadow:0 0 8px #ff7a3a}
+.small.center{text-align:center;margin:6px 0 0}#install{margin-top:14px}

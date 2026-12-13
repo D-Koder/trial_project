@@ -264,7 +264,11 @@ function tapDie(k: number) {
     f,
     m.id === "echo"
       ? `${m.name}: die ${k + 1} rolled ${echoed.join(" then ")}, kept ${d.v}`
-      : `${m.name}: die ${k + 1} ${before} → ${d.v}`,
+      : m.id === "shield"
+        ? `${m.name}: die ${k + 1} is on Guard and blocks double.`
+        : before === d.v
+          ? `${m.name}: die ${k + 1} stays ${d.v}.`
+          : `${m.name}: die ${k + 1} ${before} → ${d.v}`,
   );
   mode = null;
   if (hpBefore > run.hp) buzz(40);
@@ -634,7 +638,7 @@ function doUnlock(id: UnlockId, cost: number) {
   store.set("csd_unlocks", unlocks);
   sfx("coin");
   if (id === "spare") unlockMsg = "Spare die unlocked. Look for it in the forge shop.";
-  else unlockMsg = `${PERKS[id].n} unlocked. It's on in every run, this one included.`;
+  else unlockMsg = `${PERKS[id].n} unlocked. ${run.perkSet ? "It starts with your next run, then stays on in every run." : "It's on in every run, starting with this one."}`;
   render();
 }
 
@@ -884,7 +888,7 @@ function prepHTML() {
   <div class="panel"><p class="small sub">Skin · ${SKINS[run.skin].b}</p><div class="chips">${skinChips()}</div>
   <hr class="split"><p class="small sub">Bringing: ${run.deck.length} cards (need ${LIMITS.minDeck})${run.deck.length > LIMITS.minDeck ? " · tap to leave one out" : ""}</p><div class="chips">${chipList(run.deck, "data-out")}</div>
   <p class="small sub">Left out: ${run.bench.length} of ${benchMax()} ${run.bench.length ? "(tap to bring back)" : ""}</p><div class="chips">${run.bench.length ? chipList(run.bench, "data-in") : '<span class="small">None</span>'}</div>${prepMsg ? `<p class="small msg">${prepMsg}</p>` : ""}</div>
-  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button>${quitBtn()}`;
+  ${short ? `<p class="small msg">Bring back ${LIMITS.minDeck - run.deck.length} more to start.</p>` : ""}<button class="btn" id="go" ${short ? "disabled" : ""}>Start fight</button>${quitBtn()}${installHTML()}`;
 }
 
 function forgeHTML() {
@@ -1099,6 +1103,11 @@ function draw() {
       screen = "unlocks";
       render();
     });
+    on("#install", () => {
+      const e = installEvt;
+      installEvt = null;
+      void e?.prompt().finally(render);
+    });
     return;
   }
   if (screen === "unlocks") {
@@ -1177,6 +1186,37 @@ function draw() {
     setTimeout(() => sfx("roll"), 120);
     rollDice(f.dice.map((_, k) => k));
   }
+}
+
+// ---------- Phone app ----------
+// The game can be installed to the home screen and played offline (see public/sw.js).
+type InstallEvent = Event & { prompt: () => Promise<void> };
+let installEvt: InstallEvent | null = null;
+const standalone = () =>
+  (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+
+function installHTML() {
+  if (standalone()) return "";
+  if (installEvt) return `<button class="btn ghost" id="install">Install as an app</button><p class="small center">Adds Cardsmith Dice to your home screen. It opens full screen and works offline.</p>`;
+  if (isIOS()) return `<p class="small center">Play it like an app: tap Share, then Add to Home Screen.</p>`;
+  return "";
+}
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installEvt = e as InstallEvent;
+  if (screen === "prep" && !busy) render();
+});
+window.addEventListener("appinstalled", () => {
+  installEvt = null;
+  if (screen === "prep" && !busy) render();
+});
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
+    /* offline play just won't be available */
+  });
 }
 
 // One listener for the sound button, which sits in the top bar of every screen.

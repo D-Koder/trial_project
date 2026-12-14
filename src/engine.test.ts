@@ -325,6 +325,24 @@ describe("token unlocks", () => {
     expect(f.dice.length).toBe(4);
     expect(f.dice[3].v).toBeLessThanOrEqual(4);
   });
+
+  it("the spare die only rolls on each fight's first turn", () => {
+    const run = createRun(seeded(5));
+    run.coins = 25;
+    buySpareDie(run);
+    const rng = seeded(5);
+    const f = createFight(run, rng);
+    startTurn(run, f, rng);
+    expect(f.dice.length).toBe(4);
+    f.e.turn = 1;
+    startTurn(run, f, rng);
+    expect(f.dice.length).toBe(3);
+    expect(f.dice.every((d) => d.src! < 3)).toBe(true);
+    expect(f.log.join(" ")).toContain("spare die rests");
+    const g = createFight(run, rng);
+    startTurn(run, g, rng);
+    expect(g.dice.length).toBe(4);
+  });
 });
 
 describe("echo", () => {

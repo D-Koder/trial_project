@@ -324,3 +324,7 @@ ul.perks li{margin:2px 0}
 .card.vdrop{animation:vdrop .5s cubic-bezier(.5,0,.8,.4) forwards;pointer-events:none}
 @keyframes vdrop{30%{transform:translateY(-6px)}to{transform:translateY(90px) rotate(4deg);opacity:0}}
 @media(prefers-reduced-motion:reduce){.vlight,.lvlup,.card.vdrop{animation:none}}
+
+/* Perks you bring: dimmed chips are full or need Quick hands first */
+.chips.bring{margin:6px 0}
+.chip.perk.dim{opacity:.5}

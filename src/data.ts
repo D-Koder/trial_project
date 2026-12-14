@@ -191,9 +191,12 @@ export const PERKS = {
 
 export type PerkId = keyof typeof PERKS;
 
+/** Each run brings at most this many perks, picked on Get ready. The spare die counts as one. */
+export const PERK_LIMIT = 2;
+
 export const PERK_VALUE = { toughHp: 5, pocketCoins: 4, quickTurns: 2, restHeal: 5 };
 
-/** Spare die: unlock it once with tokens, then buy it at the forge, once per run. */
+/** Spare die: unlock it once with tokens, bring it as a perk, then buy it at the forge, once per run. It only rolls on each fight's first turn. */
 export const SPARE = { cost: 6, price: 10, faces: [1, 2, 3, 4], maxDice: 4 };
 
 export type UnlockId = PerkId | "spare";

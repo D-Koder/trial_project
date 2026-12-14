@@ -63,6 +63,7 @@ export interface Run {
   perk?: PerkId | null; // older saves: the one perk picked for this run
   perks?: PerkId[]; // every owned perk, locked in when fight 1 starts
   perkSet?: boolean; // true once the perks have been applied (fight 1 started)
+  spareOk?: boolean; // the spare die was brought on this run, so the forge sells it
   foes?: Enemy[]; // this run's 6 enemies (older saves: the fixed ENEMIES list)
   turns?: number; // End turn presses this run (older saves: counted from when they loaded)
   practice?: boolean; // used "Try the forge now": kept out of run stats
@@ -331,6 +332,9 @@ export const handSize = (run: Run, f: Fight) => CONFIG.hand + (quickNow(run, f) 
 /** Plays this turn: Quick hands+ gives one extra on the first 2 turns of a fight. */
 export const playsFor = (run: Run, f: Fight) => CONFIG.plays + (quickNow(run, f) && hasPerk(run, "quickplus") ? 1 : 0);
 
+/** True when you own a spare die and it's past the fight's first turn. */
+export const spareRests = (run: Run, f: Fight) => run.dice.length > CONFIG.dice && f.e.turn > 0;
+
 /** Roll dice, lock one on the boss, and draw back up to a full hand. */
 export function startTurn(run: Run, f: Fight, rng: Rng) {
   f.block = f.anchor ?? 0; // Anchor skin: block carried from last turn
@@ -341,6 +345,11 @@ export function startTurn(run: Run, f: Fight, rng: Rng) {
   if (tyrantTurn(f)) scorch(run, f);
   f.hit = 0;
   f.dice = run.dice.map((_, k) => ({ v: rollFace(facesOf(run, f, k), rng), slot: "atk" as const, lock: false, src: k }));
+  // The spare die only rolls on each fight's first turn.
+  if (spareRests(run, f)) {
+    f.dice = f.dice.filter((d) => d.src! < CONFIG.dice);
+    if (f.e.turn === 1) say(f, "Your spare die rests until the next fight.");
+  }
   f.back = undefined;
   if ((f.reb ?? 0) > 0) {
     f.back = Math.min(f.dice.length, 3 - f.reb!);

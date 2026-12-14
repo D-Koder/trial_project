@@ -1,7 +1,7 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR, GILDED, LEVELS, LEVEL, VENDING,
+  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, PERK_LIMIT, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR, GILDED, LEVELS, LEVEL, VENDING,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
@@ -122,8 +122,14 @@ function startFight() {
   busy = false;
   poisonFx = burnFx = 0;
   mode = null;
-  // Every perk you own locks in when fight 1 starts.
-  const perkLines = run.fight === 0 ? applyPerks(run, ownedPerks(), rng) : [];
+  // The perks you bring (at most PERK_LIMIT) lock in when fight 1 starts.
+  let perkLines: string[] = [];
+  if (run.fight === 0 && !run.perkSet) {
+    cleanBring();
+    run.spareOk = bring.includes("spare");
+    perkLines = applyPerks(run, bring.filter((x): x is PerkId => x !== "spare"), rng);
+    if (run.spareOk) perkLines.push(`Spare die: buy it at the forge for ${sparePrice(run)}c. It rolls on each fight's first turn.`);
+  }
   f = createFight(run, rng);
   perkLines.slice().reverse().forEach((l) => say(f, l));
   screen = "fight";
@@ -888,8 +894,13 @@ function doUnlock(id: UnlockId, cost: number) {
   store.set("csd_tokens", tokens);
   store.set("csd_unlocks", unlocks);
   sfx("coin");
-  if (id === "spare") unlockMsg = "Spare die unlocked. Look for it in the forge shop.";
-  else unlockMsg = `${PERKS[id].n} unlocked. ${run.perkSet ? "It starts with your next run, then stays on in every run." : "It's on in every run, starting with this one."}`;
+  cleanBring();
+  const add = bring.length < PERK_LIMIT && !run.perkSet && (id !== "quickplus" || bring.includes("quick"));
+  if (add) {
+    bring = [...bring, id];
+    store.set(BRING, bring);
+  }
+  unlockMsg = `${bringName(id)} unlocked. ${add ? "It's picked for this run." : `Pick it on Get ready to bring it. You can bring ${PERK_LIMIT} perks a run.`}`;
   render();
 }
 
@@ -902,12 +913,12 @@ function unlockTile(id: UnlockId, name: string, text: string, cost: number) {
 
 function unlocksHTML() {
   const perks = (Object.keys(PERKS) as PerkId[]).map((id) => unlockTile(id, PERKS[id].n, PERKS[id].t, PERKS[id].cost)).join("");
-  const spare = unlockTile("spare", "Spare die", `A 4th die (rolls 1 to 4). Buy it at the forge for ${SPARE.price}c.`, SPARE.cost);
+  const spare = unlockTile("spare", "Spare die", `A 4th die (rolls 1 to 4) on each fight's first turn. Counts as a perk. Buy it at the forge for ${SPARE.price}c.`, SPARE.cost);
   const full = benchSlots >= BENCH_SLOT.max;
   const cost = benchSlotCost(benchSlots);
   const slot = `<div class="utile ${full ? "own" : ""}"><b>Extra left-out slot</b><span class="small">Leave 1 more card out before a fight. You have ${benchSlots} of ${BENCH_SLOT.max}.</span><button class="deckbtn" id="bslot" ${full || tokens < cost ? "disabled" : ""}>${full ? "All bought" : plural(cost, "token")}</button></div>`;
   return `<div class="top"><h1>Unlocks</h1>${wallet()}</div>
-  <p class="small" style="margin:-6px 0 0">Kept for every run. Every perk you own is on in every run.</p>
+  <p class="small" style="margin:-6px 0 0">Kept for every run. On Get ready, pick up to ${PERK_LIMIT} perks to bring. The spare die counts as one.</p>
   <div class="ugrid"><p class="small sub">Starting perks</p>${perks}<p class="small sub">Dice and deck</p>${spare}${slot}</div>
   ${unlockMsg ? `<p class="small msg">${unlockMsg}</p>` : ""}<button class="btn" id="back">Back</button>`;
 }
@@ -917,12 +928,52 @@ const canAffordUnlock = () =>
   (Object.keys(PERKS) as PerkId[]).some((id) => !has(id) && !needsFirst(id) && tokens >= PERKS[id].cost) || (!has("spare") && tokens >= SPARE.cost) ||
   (benchSlots < BENCH_SLOT.max && tokens >= benchSlotCost(benchSlots));
 
+// ---------- Perks you bring ----------
+
+/** The perks you bring on a run, at most PERK_LIMIT. The spare die counts as one. Remembered between runs. */
+const BRING = "csd_bring";
+const bringName = (id: UnlockId) => (id === "spare" ? "Spare die" : PERKS[id].n);
+const bringText = (id: UnlockId) => (id === "spare" ? `A 4th die on each fight's first turn. Buy it at the forge for ${sparePrice(run)}c.` : PERKS[id].t);
+/** Everything you own that can be brought, in Unlocks order. */
+const bringable = (): UnlockId[] => [...ownedPerks(), ...(has("spare") ? (["spare"] as UnlockId[]) : [])];
+let bring: UnlockId[] = store.get<UnlockId[] | null>(BRING, null) ?? bringable().slice(0, PERK_LIMIT);
+let bringMsg = "";
+
+/** Drop picks you don't own, Quick hands+ without Quick hands, and anything past the limit. */
+function cleanBring() {
+  bring = [...new Set(bring)].filter((id) => has(id) && (id !== "quickplus" || bring.includes("quick"))).slice(0, PERK_LIMIT);
+}
+
+function toggleBring(id: UnlockId) {
+  if (!perkOpen() || !has(id)) return;
+  cleanBring();
+  bringMsg = "";
+  if (bring.includes(id)) bring = bring.filter((x) => x !== id && !(id === "quick" && x === "quickplus"));
+  else if (id === "quickplus" && !bring.includes("quick")) bringMsg = "Quick hands+ needs Quick hands, so pick that first.";
+  else if (bring.length >= PERK_LIMIT) bringMsg = `You can bring ${PERK_LIMIT} perks. Tap one you picked to take it out.`;
+  else bring = [...bring, id];
+  store.set(BRING, bring);
+  sfx("tap");
+  render();
+}
+
 function perkPanel() {
-  const owned = ownedPerks();
-  const list = owned.length
-    ? `<ul class="perks">${owned.map((id) => `<li><b>${PERKS[id].n}:</b> ${PERKS[id].t}</li>`).join("")}</ul>`
+  const opts = bringable();
+  cleanBring();
+  const chips = opts
+    .map((id) => {
+      const on = bring.includes(id);
+      const dim = !on && (bring.length >= PERK_LIMIT || (id === "quickplus" && !bring.includes("quick")));
+      return `<button class="chip perk ${on ? "on" : ""} ${dim ? "dim" : ""}" data-bring="${id}" aria-pressed="${on}">${on ? "✓ " : ""}${bringName(id)}</button>`;
+    })
+    .join("");
+  const picked = bring.length
+    ? `<ul class="perks">${bring.map((id) => `<li><b>${bringName(id)}:</b> ${bringText(id)}</li>`).join("")}</ul>`
+    : '<p class="small">No perks picked. Tap one to bring it.</p>';
+  const body = opts.length
+    ? `<p class="small">Pick up to ${PERK_LIMIT} for this run. Bringing ${bring.length} of ${PERK_LIMIT}.</p><div class="chips bring">${chips}</div>${picked}${bringMsg ? `<p class="small msg">${bringMsg}</p>` : ""}`
     : `<p class="small" style="margin-top:6px">Spend run tokens in Unlocks to get perks and the spare die.</p>`;
-  return `<div class="panel"><div class="row"><p class="small sub" style="margin:0">Perks · always on</p><button class="ubtn" id="unlocks">${canAffordUnlock() ? "Buy unlocks" : "View unlocks"}</button></div>${list}</div>`;
+  return `<div class="panel"><div class="row"><p class="small sub" style="margin:0">Perks · bring ${PERK_LIMIT}</p><button class="ubtn" id="unlocks">${canAffordUnlock() ? "Buy unlocks" : "View unlocks"}</button></div>${body}</div>`;
 }
 
 function forgeAct(act: "up" | "drop") {
@@ -1425,8 +1476,8 @@ function forgeHTML() {
   const tab = (t: typeof forgeTab, l: string) => `<button class="tab ${forgeTab === t ? "on" : ""}" data-tab="${t}">${l}</button>`;
   let body: string, bar: string;
   if (forgeTab === "shop") {
-    const spare = has("spare")
-      ? `<div class="offer ${canBuySpare(run) ? "" : "sold"}"><span class="swatch" style="background:var(--bone);color:var(--boneInk)">4</span><div class="otext"><b>Spare die</b><span class="small">A fourth die that rolls ${SPARE.faces.join(", ")}. Once per run.</span></div><button class="deckbtn" id="spare" ${canBuySpare(run) ? "" : "disabled"}>${canBuySpare(run) ? `${sparePrice(run)}c` : "Bought"}</button></div>`
+    const spare = (run.spareOk ?? has("spare"))
+      ? `<div class="offer ${canBuySpare(run) ? "" : "sold"}"><span class="swatch" style="background:var(--bone);color:var(--boneInk)">4</span><div class="otext"><b>Spare die</b><span class="small">A fourth die that rolls ${SPARE.faces.join(", ")} on each fight's first turn. Once per run.</span></div><button class="deckbtn" id="spare" ${canBuySpare(run) ? "" : "disabled"}>${canBuySpare(run) ? `${sparePrice(run)}c` : "Bought"}</button></div>`
       : "";
     body = `<div class="shop">${spare}${shop
       .map((o, n) => {
@@ -1541,7 +1592,7 @@ function openStats() {
 }
 
 const RULES = `<details class="rules"><summary>How to play</summary><ul>
-  <li>Each turn you roll your dice (3, or 4 with the spare die) and draw 3 cards. You can play 2 cards.</li>
+  <li>Each turn you roll your dice (3, or 4 on a fight's first turn with the spare die) and draw 3 cards. You can play 2 cards.</li>
   <li>Cards change dice faces. Tap a card, then tap a die.</li>
   <li>Dice start on Attack. Tap a die to switch it between Attack and Guard. A die you play Shield on stays on Guard until End turn. Attack dice add up to your damage. Guard dice block the enemy's hit.</li>
   <li>Two or more Attack dice with the same face get +2 damage each.</li>
@@ -1554,7 +1605,7 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Smelt melts two dice into one molten die, which can go past 6. A molten die on Attack adds 1 Burn for each point over 6. Burn hits the enemy at each End turn, ignores block, then drops by 1.</li>
   <li>Forge Levels make runs harder. Pick a level before fight 1. Each level adds one twist and keeps the ones below it. Win 3 runs on your highest level to open the next. A won run pays more tokens at higher levels: 2 from Level 3, 3 from Level 6, and 5 at Level 8. A lost run always pays 1.</li>
   <li>From Level 2, a Vending Machine shows up after a fight in about half of runs. It holds 2 upgraded cards. Take one for 6 HP, or walk away.</li>
-  <li>Every run you finish, won or lost, gives at least 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They last for every run, and every perk you own is on in every run.</li>
+  <li>Every run you finish, won or lost, gives at least 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They stay yours for every run. On Get ready, pick up to ${PERK_LIMIT} to bring. The spare die counts as one, and Quick hands+ needs Quick hands picked too.</li>
 </ul><button class="deckbtn" id="tutor" style="margin-top:8px">Play the tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
 /** Meteor skin: the charge meter, rebuild note and the Call meteor button. */
@@ -1689,6 +1740,7 @@ function draw() {
     app.innerHTML = prepHTML();
     on("[data-wear]", (b) => wear(b.dataset.wear as SkinId));
     on("[data-level]", (b) => setLevel(Number(b.dataset.level)));
+    on("[data-bring]", (b) => toggleBring(b.dataset.bring as UnlockId));
     on("[data-out]", (b) => {
       prepMsg = benchCard(run, b.dataset.out as DeckCard, benchMax()) ?? "";
       render();

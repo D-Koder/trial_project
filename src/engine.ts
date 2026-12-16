@@ -1,7 +1,7 @@
 // Game rules with no screen code. Everything random takes an Rng, so tests can replay a run.
 import {
   ABILITY, BENCH_SLOT, BOSSES, CARDS, CONFIG, COINS, EARLY, ELITE, ENEMIES, MIDDLE, FORGE_AFTER, LIMITS, PERK_VALUE, PRICE, REWARDS, SHOP,
-  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, HORIZON, GILDED, ANCHOR, STARTER, LEVEL, LEVELS, WIN_TOKENS, VENDING,
+  SKIN_BONUS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, HURL, BURN, METEOR, THORN, STORM, HORIZON, GILDED, ANCHOR, STARTER, LEVEL, LEVELS, WIN_TOKENS, SHARDS, VENDING,
   type CardId, type DeckCard, type Enemy, type Move, type PerkId, type SkinId,
 } from "./data.ts";
 
@@ -73,6 +73,8 @@ export interface Run {
   vend?: DeckCard[]; // what the Vending Machine holds while it's open
   levelDone?: boolean; // true once this run's win is counted toward the next level
   earned?: number; // run tokens this run paid when it ended
+  shards?: number; // token shards this run paid when it ended (losses only)
+  fromShards?: number; // run tokens made from banked shards when it ended
 }
 
 export const maxHp = (run: Run) => run.maxHp ?? CONFIG.hp;
@@ -874,14 +876,27 @@ export function removeCard(run: Run, id: DeckCard): ForgeResult {
 /** Run tokens a won run pays at this level (2 from level 3, 3 from 6, 5 at 8). */
 export const winTokens = (level: number) => (WIN_TOKENS.find(([l]) => level >= l) ?? [1, 1])[1];
 
-/** Tokens for a finished run: a win pays by level, a loss 1, a run you give up 0. Practice wins pay 1. */
-export const tokensFor = (run: Run, won: boolean) => (run.gaveUp ? 0 : won && !run.practice ? winTokens(levelOf(run)) : 1);
+/** Tokens for a finished run: a win pays by level, a loss or a run you give up 0 (a loss pays shards). Practice wins pay 1. */
+export const tokensFor = (run: Run, won: boolean) => (run.gaveUp || !won ? 0 : run.practice ? 1 : winTokens(levelOf(run)));
 
-/** Pay a finished run's tokens. Returns how many, and 0 after the first time. */
+/** Shards a lost run pays: 1 per normal fight and 2 per elite cleared, plus 3 for losing at the boss, all times this level's win tokens. */
+export function shardsFor(run: Run, won: boolean): number {
+  if (won || run.gaveUp || run.practice) return 0;
+  let s = 0;
+  for (let i = 0; i < run.fight; i++) s += run.elites.includes(i) ? SHARDS.elite : SHARDS.normal;
+  if (isLastFight(run)) s += SHARDS.boss;
+  return s * winTokens(levelOf(run));
+}
+
+/** Add shards to the ones you have: every SHARDS.perToken make 1 token, the rest carry over. */
+export const bankShards = (have: number, add: number) => ({ tokens: Math.floor((have + add) / SHARDS.perToken), shards: (have + add) % SHARDS.perToken });
+
+/** Pay a finished run's tokens and work out its shards. Returns the tokens, and 0 after the first time. */
 export function claimToken(run: Run, won = false): number {
   if (run.tokenGiven) return 0;
   run.tokenGiven = true;
   run.earned = tokensFor(run, won);
+  run.shards = shardsFor(run, won);
   return run.earned;
 }
 

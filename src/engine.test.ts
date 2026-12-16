@@ -7,7 +7,7 @@ import {
   removeFace, resolveTurn, applyPoison, rewardOffers, seeded, upgradeCard, drawCards, isFree, type Die, type Fight, type Run,
   applyPerks, upgradeFace, faceUpPrice, hasPerk, restAtForge, buySpareDie, startTurn, maxHp, emptyStats, recordRun, toughest, splitDie, throwDie, smeltDice, burnFor, applyBurn,
   callMeteor, meteorReady, meteorRaw, sixesFor, thornsFor, stormRun, castStorm, releaseGravity,
-  levelled, levelWin, emptyLevels, vendNow, stockVend, buyVend, sparePrice, winTokens, tokensFor,
+  levelled, levelWin, emptyLevels, vendNow, stockVend, buyVend, sparePrice, winTokens, tokensFor, shardsFor, bankShards,
 } from "./engine.ts";
 
 const die = (v: number, slot: "atk" | "grd" = "atk", extra: Partial<Die> = {}): Die => ({ v, slot, lock: false, ...extra });
@@ -184,10 +184,10 @@ describe("forge prices", () => {
   });
 });
 
-it("a run gives exactly 1 token", () => {
+it("a won run pays its tokens only once", () => {
   const run = createRun(seeded(1));
-  expect(claimToken(run)).toBe(1);
-  expect(claimToken(run)).toBe(0);
+  expect(claimToken(run, true)).toBe(1);
+  expect(claimToken(run, true)).toBe(0);
   expect(run.deck).toEqual(STARTER);
 });
 
@@ -876,9 +876,9 @@ describe("Run tokens by level", () => {
     expect([1, 2, 3, 4, 5, 6, 7, 8].map(winTokens)).toEqual([1, 1, 2, 2, 2, 3, 3, 5]);
   });
 
-  it("a loss pays 1, giving up 0, a practice win 1, and only once", () => {
+  it("a loss pays no tokens, giving up 0, a practice win 1, and only once", () => {
     const r = createRun(seeded(1), 8);
-    expect(tokensFor(r, false)).toBe(1);
+    expect(tokensFor(r, false)).toBe(0);
     expect(claimToken(r, true)).toBe(5);
     expect(r.earned).toBe(5);
     expect(claimToken(r, true)).toBe(0);
@@ -888,6 +888,43 @@ describe("Run tokens by level", () => {
     const p = createRun(seeded(1), 6);
     p.practice = true;
     expect(tokensFor(p, true)).toBe(1);
+  });
+});
+
+describe("Token shards", () => {
+  it("a loss pays 1 per fight and 2 per elite cleared, 3 more at the boss, times the level's win tokens", () => {
+    const r = createRun(seeded(1), 1);
+    r.elites = [2];
+    expect(shardsFor(r, false)).toBe(0); // lost fight 1
+    r.fight = 3; // cleared fights 1-3, fight 3 was elite
+    expect(shardsFor(r, false)).toBe(4);
+    r.fight = ENEMIES.length - 1; // lost to the boss
+    expect(shardsFor(r, false)).toBe(1 + 1 + 2 + 1 + 1 + 3);
+    const h = createRun(seeded(1), 8);
+    h.elites = [2, 4];
+    h.fight = ENEMIES.length - 1;
+    expect(shardsFor(h, false)).toBe((1 + 1 + 2 + 1 + 2 + 3) * 5);
+  });
+
+  it("wins, give-ups and practice runs pay no shards, and claimToken records them", () => {
+    const r = createRun(seeded(1), 3);
+    r.elites = [];
+    r.fight = 2;
+    expect(shardsFor(r, true)).toBe(0);
+    r.gaveUp = true;
+    expect(shardsFor(r, false)).toBe(0);
+    r.gaveUp = false;
+    r.practice = true;
+    expect(shardsFor(r, false)).toBe(0);
+    r.practice = false;
+    expect(claimToken(r, false)).toBe(0);
+    expect(r.shards).toBe(4);
+  });
+
+  it("20 shards make a token and the rest carry over", () => {
+    expect(bankShards(18, 5)).toEqual({ tokens: 1, shards: 3 });
+    expect(bankShards(0, 47)).toEqual({ tokens: 2, shards: 7 });
+    expect(bankShards(4, 0)).toEqual({ tokens: 0, shards: 4 });
   });
 });
 

@@ -231,8 +231,13 @@ export const LEVEL = {
   bossHp: 0.15, // level 8
   bossHit: 0, // level 8: extra boss attack (off; the HP is enough)
 };
-/** Run tokens for a won run, from this level up. A lost run always gives 1, a run you give up 0. */
+/** Run tokens for a won run, from this level up. A lost run pays token shards instead, a run you give up nothing. */
 export const WIN_TOKENS: [level: number, tokens: number][] = [[8, 5], [6, 3], [3, 2], [1, 1]];
+/**
+ * Token shards a lost run pays, times that level's win tokens: per fight cleared (normal or elite),
+ * plus extra for losing at the boss. Losing fight 1 pays none. perToken shards make 1 run token.
+ */
+export const SHARDS = { normal: 1, elite: 2, boss: 3, perToken: 20 };
 
 /** The Vending Machine: from level 2, after one of fights 1 to 4 in about half of runs. */
 export const VENDING = { from: 2, chance: 0.5, after: [0, 1, 2, 3], show: 2, hp: 6 };

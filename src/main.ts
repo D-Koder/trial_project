@@ -1,12 +1,12 @@
 // Screens and taps. Rules live in engine.ts; this file only draws and calls them.
 import "./style.css";
 import {
-  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, PERK_LIMIT, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR, GILDED, LEVELS, LEVEL, VENDING,
+  ABILITY_TEXT, BENCH_SLOT, EARLY, ELITE, ENEMIES, LIMITS, PERKS, PERK_LIMIT, SHARDS, SKIN_SPECIAL, SKINS, SPARE, SPLIT, BURN, METEOR, GILDED, LEVELS, LEVEL, VENDING,
   type CardId, type DeckCard, type Enemy, type PerkId, type SkinId, type UnlockId,
 } from "./data.ts";
 import {
   abilityNote, attackTotal, base, benchCard, facesOf, foeAt, benchSlotCost, buyOffer, canStartFight, canTargetDie, cardDropPrice, cardEffect, cardName,
-  cardText, cardUpPrice, claimToken, winTokens, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, castStorm, stormRun, thornsFor, releaseGravity, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
+  cardText, cardUpPrice, claimToken, bankShards, winTokens, splitDie, throwDie, smeltDice, callMeteor, meteorReady, meteorRaw, castStorm, stormRun, thornsFor, releaseGravity, applyBurn, burnFor, emptyStats, recordRun, toughest, type Stats, coinsFor, createFight, createRun, faceDropPrice, forgeLater, forgeNext,
   guardTotal, isElite, isFree, isLastFight, isUp, makeShop, nextTurn, offerPrice, removeCard, removeFace,
   resolveTurn, swallowTurn, applyPoison, enemyMove, rewardOffers, rollFace, say, startTurn, takeReward, unbenchCard, upgradeCard,
   upgradeFace, upgraded, useCard, drawCards, applyPerks, faceUpPrice, restAtForge, buySpareDie, canBuySpare, maxHp, echoRolls,
@@ -38,6 +38,7 @@ const store = {
   },
 };
 let tokens = Number(store.get("csd_tokens", 0)) || 0;
+let shards = Number(store.get("csd_shards", 0)) || 0; // token shards toward the next run token
 let unlocks: UnlockId[] = store.get<UnlockId[]>("csd_unlocks", []);
 const has = (u: UnlockId) => unlocks.includes(u);
 let benchSlots = Math.min(BENCH_SLOT.max, Number(store.get("csd_bench", 0)) || 0); // extra left-out slots bought
@@ -89,6 +90,8 @@ let demo = false; // the tutorial demo: a practice fight kept apart from the rea
 const eliteTag = '<span class="rare elite">Elite</span>';
 const nameCls = (e: Enemy) => (e.boss ? "boss" : isElite(run) ? "elite" : "");
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+/** What a loss pays at a level with this win payout, for the Get ready panel. */
+const shardLine = (k: number) => `shards: ${SHARDS.normal * k} a fight cleared, ${SHARDS.elite * k} an elite, ${SHARDS.boss * k} more at the boss. ${SHARDS.perToken} make a token.`;
 /** Coins and run tokens, shown on every screen. */
 const wallet = () =>
   `<span class="wallet"><span class="pill coin">${run.coins} coins</span><span class="pill tok">${plural(tokens, "token")}</span><button class="pill mute" id="mute" aria-pressed="${isMuted()}">${isMuted() ? "Sound off" : "Sound on"}</button></span>`;
@@ -790,7 +793,7 @@ function levelPanel() {
     : `Win ${plural(LEVEL.winsToOpen - levels.wins, "more run")} on Level ${levels.top} to open Level ${levels.top + 1}.`;
   const pay = winTokens(lv);
   return `<div class="panel levels"><p class="small sub">Forge Level</p><div class="chips">${chips}</div>
-  ${lv === 1 ? `<p class="small">${LEVELS[0]}</p>` : `<ul class="twists">${twists}</ul>`}<p class="small"><span class="pill tok">A win pays ${plural(pay, "token")}</span> A loss pays 1.</p><p class="small">${next}</p></div>`;
+  ${lv === 1 ? `<p class="small">${LEVELS[0]}</p>` : `<ul class="twists">${twists}</ul>`}<p class="small"><span class="pill tok">A win pays ${plural(pay, "token")}</span> A loss pays ${shardLine(pay)}</p><p class="small">${next}</p></div>`;
 }
 
 // ---------- Vending Machine ----------
@@ -918,6 +921,7 @@ function unlocksHTML() {
   const cost = benchSlotCost(benchSlots);
   const slot = `<div class="utile ${full ? "own" : ""}"><b>Extra left-out slot</b><span class="small">Leave 1 more card out before a fight. You have ${benchSlots} of ${BENCH_SLOT.max}.</span><button class="deckbtn" id="bslot" ${full || tokens < cost ? "disabled" : ""}>${full ? "All bought" : plural(cost, "token")}</button></div>`;
   return `<div class="top"><h1>Unlocks</h1>${wallet()}</div>
+  <p class="small" style="margin:-6px 0 0">Shards: ${shards} of ${SHARDS.perToken} toward your next token.</p>
   <p class="small" style="margin:-6px 0 0">Kept for every run. On Get ready, pick up to ${PERK_LIMIT} perks to bring. The spare die counts as one.</p>
   <div class="ugrid"><p class="small sub">Starting perks</p>${perks}<p class="small sub">Dice and deck</p>${spare}${slot}</div>
   ${unlockMsg ? `<p class="small msg">${unlockMsg}</p>` : ""}<button class="btn" id="back">Back</button>`;
@@ -1540,12 +1544,17 @@ function rewardHTML() {
 
 function endHTML() {
   const won = screen === "win";
+  const first = !run.tokenGiven;
   const got = claimToken(run, won);
-  if (got) {
-    tokens += got;
+  if (first) {
+    const b = bankShards(shards, run.shards ?? 0);
+    run.fromShards = b.tokens;
+    tokens += got + b.tokens;
+    shards = b.shards;
     store.set("csd_tokens", tokens);
+    store.set("csd_shards", shards);
   }
-  const earned = run.earned ?? 1;
+  const earned = run.earned ?? 0;
   if (won && !demo) {
     const up = levelWin(levels, run);
     store.set(LVL, levels);
@@ -1562,9 +1571,17 @@ function endHTML() {
   const line = won
     ? `You beat all ${ENEMIES.length} fights with ${run.hp} HP left.`
     : run.gaveUp ? `You gave up in fight ${run.fight + 1} of ${ENEMIES.length}.` : `You fell in fight ${run.fight + 1} of ${ENEMIES.length}.`;
+  const have = `You have ${plural(tokens, "token")} and ${shards} of ${SHARDS.perToken} shards.`;
+  const sh = run.shards ?? 0, made = run.fromShards ?? 0;
   const tok = run.gaveUp
-    ? `A run you give up earns no token. You have ${plural(tokens, "token")}.`
-    : `You earned ${plural(earned, "run token")}${won && earned > 1 ? ` for a Level ${levelOf(run)} win` : ""}. You have ${tokens}. Spend tokens on Unlocks before your next fight 1, or 1 at the forge to reset the shop.`;
+    ? `A run you give up earns nothing. ${have}`
+    : won
+      ? `You earned ${plural(earned, "run token")}${earned > 1 ? ` for a Level ${levelOf(run)} win` : ""}. ${have} Spend tokens on Unlocks before your next fight 1, or 1 at the forge to reset the shop.`
+      : sh
+        ? `You earned ${sh} token shards${made ? `, enough for ${plural(made, "run token")}` : ""}. ${have} Win a run to earn full tokens.`
+        : run.practice
+          ? `Practice runs earn no shards. ${have}`
+          : `Losing in fight 1 earns no shards. ${have} Clear fights to earn shards, or win for full tokens.`;
   return `<div class="top"><h1>Cardsmith Dice</h1>${wallet()}</div><div class="panel"><p class="name">${won ? "Run won" : run.gaveUp ? "Run ended" : "Run lost"}</p><p class="small">${line} Deck size: ${run.deck.length} cards.</p><p class="small">${tok}</p>${run.practice ? '<p class="small">Practice runs aren\'t counted in your run stats.</p>' : ""}</div>${levelMsg ? `<div class="panel lvlup"><p class="name">Level up</p><p class="small">${levelMsg}</p></div>` : won && !run.practice && levelOf(run) === levels.top && levels.top < LEVELS.length ? `<p class="small">Level ${levels.top}: ${levels.wins} of ${LEVEL.winsToOpen} wins toward Level ${levels.top + 1}.</p>` : ""}<button class="btn" id="again">Start a new run</button><button class="btn ghost" id="stats">Run stats</button>`;
 }
 
@@ -1603,9 +1620,9 @@ const RULES = `<details class="rules"><summary>How to play</summary><ul>
   <li>Wins give coins. The forge opens twice: after fight 3 and before the boss. Its shop has 5 offers of new cards and dice skins. Skins give a small bonus and last until the run ends. You can also upgrade or remove dice faces and cards. Upgraded cards have a + and some become free to play. Each card upgrade or card removal in a run costs 3 more than the last. The first card upgrade and the first die face removal in a run cost 2. Removing a die face costs 2 more each time, up to 5.</li>
   <li>The Meteor skin charges from 6s on your Attack dice (a molten 12 counts as two). At 4 charge, Call meteor: all your dice hit for triple, minus the enemy's block. You get no Guard that turn, and your dice come back over the next 2 turns: 1, then 2, then all. Charge resets each fight.</li>
   <li>Smelt melts two dice into one molten die, which can go past 6. A molten die on Attack adds 1 Burn for each point over 6. Burn hits the enemy at each End turn, ignores block, then drops by 1.</li>
-  <li>Forge Levels make runs harder. Pick a level before fight 1. Each level adds one twist and keeps the ones below it. Win 3 runs on your highest level to open the next. A won run pays more tokens at higher levels: 2 from Level 3, 3 from Level 6, and 5 at Level 8. A lost run always pays 1.</li>
+  <li>Forge Levels make runs harder. Pick a level before fight 1. Each level adds one twist and keeps the ones below it. Win 3 runs on your highest level to open the next. A won run pays more tokens at higher levels: 2 from Level 3, 3 from Level 6, and 5 at Level 8. A lost run pays token shards instead, also more at higher levels.</li>
   <li>From Level 2, a Vending Machine shows up after a fight in about half of runs. It holds 2 upgraded cards. Take one for 6 HP, or walk away.</li>
-  <li>Every run you finish, won or lost, gives at least 1 run token. Tokens carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They stay yours for every run. On Get ready, pick up to ${PERK_LIMIT} to bring. The spare die counts as one, and Quick hands+ needs Quick hands picked too.</li>
+  <li>A won run pays run tokens. A lost run pays token shards: ${SHARDS.normal} for each fight you cleared, ${SHARDS.elite} for each elite, and ${SHARDS.boss} more if you lose to the boss, times the level's win tokens. Losing fight 1 pays none, and giving up pays nothing. ${SHARDS.perToken} shards make 1 token. Tokens and shards carry over between runs. At the forge, spend 1 to reset the shop. Before fight 1, open Unlocks to buy starting perks or the spare die. They stay yours for every run. On Get ready, pick up to ${PERK_LIMIT} to bring. The spare die counts as one, and Quick hands+ needs Quick hands picked too.</li>
 </ul><button class="deckbtn" id="tutor" style="margin-top:8px">Play the tutorial</button> <button class="deckbtn" id="tryForge" style="margin-top:8px">Try the forge now</button><p class="small">Starts a practice visit with 14 coins, then the last fight.</p></details>`;
 
 /** Meteor skin: the charge meter, rebuild note and the Call meteor button. */
